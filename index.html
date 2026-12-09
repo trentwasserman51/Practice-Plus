@@ -555,6 +555,16 @@ if(!S.gearQV1){ const t='2026-11-13';
 if(!S.mannellaV1){ const fix=v=>typeof v==='string'?v.replace(/\bManella\b/g,'Mannella'):Array.isArray(v)?v.map(fix):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,fix(x)])):v;
   ['plans','templates','settings','drills','vids'].forEach(k=>{ if(S[k]) S[k]=fix(S[k]); }); S.mannellaV1=true; }
 
+/* Genesee only from here on: new teams never get these schedule changes */
+if(LEGACY&&!S.openGymV1){
+  S.plans.forEach(p=>{ if(!['gcc','muck'].includes(p.team)||p.date<'2026-12-10'||p.date>'2026-12-18'||/bills/i.test(p.focus||'')) return;
+    const d=parseD(p.date).getDay(), lift=[2,4,6].includes(d);
+    p.start='12:00'; p.groups=[];
+    p.blocks=[{id:uid(),name:'Open gym',cat:'other',min:120,stations:[],notes:''}];
+    if(lift) p.blocks.push({id:uid(),name:'Lift',cat:'cond',min:75,stations:[],notes:''});
+    p.focus='Open gym 12:00–2:00'+(lift?' · Lift 2:00–3:15':''); });
+  S.openGymV1=true; }
+
 if(FRESH) S=makeStarter(S);
 if(!TEAMS.some(t=>t.id===S.team)) S.team=TEAMS[0].id;
 save();
@@ -731,6 +741,7 @@ function describeAct(a){
     case 'fill': return `Fill practices (${TNAME(a.team)}) ${rng(a)}${a.replace?' (replace what’s there)':' (empty days only)'}`;
     case 'add_block': return `Add “${a.name}” (${a.min||30} min, ${(CATS[a.cat]||CATS.other).label}) at the ${a.where==='start'?'start':'end'} of ${TNAME(a.team)} practices ${rng(a)} (${dlist(a.dows)})${a.coach?' — '+a.coach:''}`;
     case 'remove_block': return `Remove blocks named “${a.name}” from ${TNAME(a.team)} practices ${rng(a)} (${dlist(a.dows)})`;
+    case 'set_practice': return `Make ${TNAME(a.team)} practices ${rng(a)} (${dlist(a.dows)})${a.start?' start '+fmt(toM(a.start)):''}: ${(a.blocks||[]).map(b=>(b.name||'Block')+' '+(b.min||30)+'m').join(' → ')||'(no blocks)'}${a.create?' — adds practices on empty days':''}`;
     case 'set_field': return `Set ${a.field} to “${a.value}” on ${TNAME(a.team)} practices ${rng(a)} (${dlist(a.dows)})`;
     default: return 'Unknown change';
   }
@@ -774,6 +785,10 @@ function runAct(a){
         if(a.where==='start'){ p.blocks.unshift(b); p.start=fmt24(toM(p.start)-b.min); } else p.blocks.push(b); n++; }); break;
     case 'remove_block': { const s=String(a.name||'').toLowerCase(); if(!s) break; plansIn(a.team,a.from,a.to,a.dows).forEach(p=>{ const before=allBlocks(p).length;
         p.blocks=p.blocks.filter(b=>!(b.name||'').toLowerCase().includes(s)); (p.groups||[]).forEach(g=>g.blocks=g.blocks.filter(b=>!(b.name||'').toLowerCase().includes(s))); n+=before-allBlocks(p).length; }); break; }
+    case 'set_practice': { const mk=()=>(a.blocks||[]).map(b=>{ const x={id:uid(),name:String(b.name||'Block').slice(0,60),cat:CATS[b.cat]?b.cat:'other',min:Math.max(1,Math.min(600,+b.min||30)),stations:[],notes:'',focus:b.focus||''}; if(b.coach) x.coach=b.coach; return x; });
+        teamsOf(a.team).forEach(t=>{ datesIn(a.from,a.to||a.from,a.dows).forEach(d=>{ if(isSkipped(t,d)) return; let ps=S.plans.filter(p=>p.team===t&&p.date===d&&!isBills(p));
+          if(!ps.length&&a.create){ const np={id:uid(),team:t,date:d,start:a.start||'15:00',location:'',focus:'',notes:'',gear:gearFor(t,d),quote:weekQuote(t,d),blocks:[],groups:[]}; S.plans.push(np); ps=[np]; }
+          ps.forEach(p=>{ p.blocks=mk(); p.groups=[]; if(a.start) p.start=a.start; if(a.focus!==undefined) p.focus=a.focus; n++; }); }); }); break; }
     case 'set_field': if(!['gear','focus','location','notes','start'].includes(a.field)) break; plansIn(a.team,a.from,a.to,a.dows).forEach(p=>{ p[a.field]=a.value||''; n++; }); break;
   }
   return n;
@@ -803,7 +818,7 @@ async function notifSheet(){
 function notifyPrompt(acts){
   if(!window.PP_notify||RO) return;
   const t0=todayISO(), soon=addDays(t0,7);
-  const rel=acts.filter(a=>['cancel','restore','schedule','set_field','add_block','remove_block'].includes(a.type)&&(a.from||a.apply_from||t0)<=soon&&((a.to||a.apply_to||a.from||a.apply_from||t0)>=t0));
+  const rel=acts.filter(a=>['cancel','restore','schedule','set_field','add_block','remove_block','set_practice'].includes(a.type)&&(a.from||a.apply_from||t0)<=soon&&((a.to||a.apply_to||a.from||a.apply_from||t0)>=t0));
   if(!rel.length) return;
   const teams=[...new Set(rel.flatMap(a=>teamsOf(a.team)))];
   const txt=rel.map(a=>describeAct(a).replace(/^Cancel practices \(([^)]*)\)/,'Practice canceled').replace(/ — redo.*$/,'').replace(' (every day)','').replace(', keep lifts',' — lifts still on')).join('\n');
@@ -1001,7 +1016,7 @@ function aiContext(){
 }
 function cleanActs(acts){ const D=/^\d{4}-\d{2}-\d{2}$/; return (acts||[]).filter(a=>a&&a.type).map(a=>{ a={...a}; if(a.team&&a.team!=='both'&&!TEAMIDS().includes(a.team)) a.team=S.team; if(!a.team) a.team=S.team;
     if(a.dows) a.dows=a.dows.map(Number).filter(x=>x>=1&&x<=7); ['from','to','week','apply_from','apply_to'].forEach(k=>{ if(a[k]&&!D.test(a[k])) delete a[k]; });
-    if(['cancel','restore','fill','add_block','remove_block','set_field'].includes(a.type)&&!a.from) a.from=todayISO(); if(a.from&&!a.to&&['cancel','restore','fill','add_block','remove_block','set_field'].includes(a.type)) a.to=a.from;
+    const RG=['cancel','restore','fill','add_block','remove_block','set_field','set_practice']; if(RG.includes(a.type)&&!a.from) a.from=todayISO(); if(a.from&&!a.to&&RG.includes(a.type)) a.to=a.from; if(a.start&&!/^\d{1,2}:\d{2}$/.test(a.start)) delete a.start; if(a.type==='set_practice'&&!Array.isArray(a.blocks)) a.blocks=[];
     if(a.to&&a.from&&a.to<a.from) [a.from,a.to]=[a.to,a.from]; return a; }); }
 
 
