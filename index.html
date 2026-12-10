@@ -963,11 +963,11 @@ function syncRC(){ const g=id=>document.getElementById(id); if(!rcDraft||!g('rc-
 let AICHAT=null, AIWAIT=false, AIFILES=[];
 function aiKey(){ const t=TM(); return 'pp_aichat_'+(t?t.id:'legacy'); }
 function aiLoad(){ if(AICHAT) return; try{ AICHAT=JSON.parse(localStorage.getItem(aiKey())||'[]'); }catch(e){ AICHAT=[]; } }
-function aiSave(){ try{ localStorage.setItem(aiKey(),JSON.stringify(AICHAT.slice(-40).map(m=>({...m,files:(m.files||[]).map(f=>({name:f.name,kind:f.kind}))})))); }catch(e){} }
+function aiSave(){ try{ localStorage.setItem(aiKey(),JSON.stringify(AICHAT.slice(-40).map(m=>({...m,files:(m.files||[]).map(f=>({name:f.name,kind:f.kind,url:f.url,k:f.k}))})))); }catch(e){} }
 function mdLite(t){ const lines=esc(t||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').split('\n'); let h='',ul=false;
   lines.forEach(l=>{ const m=l.match(/^\s*[-•*]\s+(.*)/); if(m){ if(!ul){h+='<ul style="margin:4px 0 4px 18px;padding:0">';ul=true;} h+='<li>'+m[1]+'</li>'; } else { if(ul){h+='</ul>';ul=false;} h+=(l.trim()?'<div>'+l+'</div>':'<div style="height:6px"></div>'); } });
   return h+(ul?'</ul>':''); }
-const OPLABEL={upsert_practice:'Practice',delete_practice:'Delete practice',set_practice:'Practices',cancel:'Cancel',restore:'Bring back',add_block:'Add block',remove_block:'Remove block',set_field:'Update',quote:'Quote',gear_rule:'Gear',coach_rule:'Coach',schedule:'Weekly schedule',fill:'Fill calendar',
+const OPLABEL={upsert_practice:'Practice',attach_file:'Attach file',delete_practice:'Delete practice',set_practice:'Practices',cancel:'Cancel',restore:'Bring back',add_block:'Add block',remove_block:'Remove block',set_field:'Update',quote:'Quote',gear_rule:'Gear',coach_rule:'Coach',schedule:'Weekly schedule',fill:'Fill calendar',
   upsert_template:'Template',delete_template:'Delete template',upsert_drill:'Drill',delete_drill:'Delete drill',upsert_video:'Video',delete_video:'Delete video',upsert_program:'Program',delete_program:'Delete program',upsert_recruit:'Recruit',delete_recruit:'Delete recruit'};
 function sqName(t){ return t==='both'?'Both':teamName(t)||t; }
 function blocksLine(bs){ return (bs||[]).map(b=>`${b.name} ${b.min||30}m`).join(' → '); }
@@ -978,6 +978,7 @@ function describeOp(c){
       const st=c.start||(old&&old.start); let s=`${old?'Change':'Add'} ${sqName(t)} practice ${d?dateStr(d):''}${st?' at '+fmt(toM(st)):''}: ${blocksLine(c.blocks)||'(no blocks)'}`;
       (c.groups||[]).forEach(g=>{ s+=` · ${g.name} ${fmt(toM(g.start))}: ${blocksLine(g.blocks)}`; }); return s; }
     case 'delete_practice': { const p=S.plans.find(x=>x.id===c.id); return p?`Delete ${sqName(p.team)} practice ${dateStr(p.date)}`:'Delete a practice'; }
+    case 'attach_file': return `Attach “${c.name||c.title||'file'}” to ${c.block?'“'+c.block+'” blocks':'every block'} in ${c.id?'that practice':sqName(c.team||'both')+' practices '+(c.from?dateStr(c.from):'')+(c.to&&c.to!==c.from?' – '+dateStr(c.to):'')}`;
     case 'upsert_template': return `${c.id&&S.templates.some(t=>t.id===c.id)?'Update':'New'} template “${c.name||''}”: ${blocksLine(c.blocks)}`;
     case 'delete_template': { const t=S.templates.find(x=>x.id===c.id); return `Delete template “${t?t.name:c.id}”`; }
     case 'upsert_drill': return `${c.id&&S.drills.some(d=>d.id===c.id)?'Update':'Add'} drill “${c.name||''}”${c.lib&&LIBS[c.lib]?' in '+LIBS[c.lib].label:''}${c.min?' · '+c.min+' min':''}`;
@@ -991,7 +992,8 @@ function describeOp(c){
     default: return describeAct({...c,type:c.op});
   } }catch(e){ return c.summary||L; }
 }
-function mkB(b){ const x={id:uid(),name:String(b.name||'Block').slice(0,80),cat:CATS[b.cat]?b.cat:'other',min:Math.max(1,Math.min(720,+b.min||30)),stations:Array.isArray(b.stations)?b.stations.filter(s=>s&&(s.group||s.drill)).map(s=>({group:String(s.group||''),drill:String(s.drill||''),coach:String(s.coach||'')})):[],notes:'',focus:b.focus||''}; if(b.coach) x.coach=String(b.coach); return x; }
+function mkB(b){ const x={id:uid(),name:String(b.name||'Block').slice(0,80),cat:CATS[b.cat]?b.cat:'other',min:Math.max(1,Math.min(720,+b.min||30)),stations:Array.isArray(b.stations)?b.stations.filter(s=>s&&(s.group||s.drill)).map(s=>({group:String(s.group||''),drill:String(s.drill||''),coach:String(s.coach||'')})):[],notes:'',focus:b.focus||''}; if(b.coach) x.coach=String(b.coach); const fl=aiFiles(b.files); if(fl.length) x.files=fl; return x; }
+function aiFiles(a){ return (Array.isArray(a)?a:[]).filter(f=>f&&/^https?:\/\//.test(f.url||f.u||'')).map(f=>({n:String(f.name||f.n||'File'),u:String(f.url||f.u),k:(f.kind||f.k)==='image'||/\.(png|jpe?g|gif|webp)(\?|$)/i.test(f.url||f.u)?'image':((f.kind||f.k)==='link'?'link':'file')})); }
 const okT=t=>typeof t==='string'&&/^\d{1,2}:\d{2}$/.test(t)?(t.length===4?'0'+t:t):null;
 const okD=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)?d:null;
 /* changes that live in the team schedule (applied together, undoable) */
@@ -1007,6 +1009,9 @@ function runOp(c){
         else if(Array.isArray(c.blocks)&&!p) q.groups=[];
         n++; }); return n; }
     case 'delete_practice': { const b=S.plans.length; S.plans=S.plans.filter(p=>p.id!==c.id); return b-S.plans.length; }
+    case 'attach_file': { const fl=aiFiles([{name:c.name||c.title,url:c.url,kind:c.kind}])[0]; if(!fl) return 0; const want=String(c.block||'').toLowerCase(); let n=0;
+      const ps=c.id?S.plans.filter(p=>p.id===c.id):S.plans.filter(p=>teamsOf(c.team&&(c.team==='both'||TEAMIDS().includes(c.team))?c.team:'both').includes(p.team)&&p.date>=(okD(c.from)||todayISO())&&p.date<=(okD(c.to)||okD(c.from)||'9999')&&(!c.dows||!c.dows.length||c.dows.includes(dowOf(p.date))));
+      ps.forEach(p=>[...p.blocks,...(p.groups||[]).flatMap(g=>g.blocks)].forEach(b=>{ if(want&&!(b.name||'').toLowerCase().includes(want)) return; b.files=b.files||[]; if(!b.files.some(x=>x.u===fl.u)){ b.files.push({...fl}); n++; } })); return n; }
     case 'upsert_template': { let t=c.id&&S.templates.find(x=>x.id===c.id); if(!t){ t={id:uid(),name:'',start:'15:00',focus:'',blocks:[],groups:[]}; S.templates.push(t); }
       if(c.name) t.name=String(c.name); if(okT(c.start)) t.start=okT(c.start); if(typeof c.focus==='string') t.focus=c.focus;
       if(Array.isArray(c.blocks)) t.blocks=c.blocks.map(mkB); if(Array.isArray(c.groups)) t.groups=c.groups.map(g=>({id:uid(),name:String(g.name||'Group'),start:okT(g.start)||t.start,blocks:(g.blocks||[]).map(mkB)})); return 1; }
@@ -1029,7 +1034,7 @@ function runOp(c){
 async function runOpAsync(c){
   const emailOf=x=>{ x=String(x||'').trim(); if(/@/.test(x)) return x.toLowerCase(); const m=(TEAMLIST||[]).find(p=>(p.name||'').toLowerCase()===x.toLowerCase())||(TEAMLIST||[]).find(p=>(p.name||'').toLowerCase().includes(x.toLowerCase())); return m?m.email:null; };
   if(c.op==='upsert_program'){ const old=c.id&&(PROGS||[]).find(p=>p.id===c.id);
-    const g={id:old?old.id:'pg'+uid(),name:c.name||(old&&old.name)||'Program',body:typeof c.body==='string'?c.body:(old&&old.body)||'',files:old?old.files||[]:[],assigned:Array.isArray(c.assign)?c.assign.map(emailOf).filter(Boolean):(old?old.assigned||[]:[])};
+    const g={id:old?old.id:'pg'+uid(),name:c.name||(old&&old.name)||'Program',body:typeof c.body==='string'?c.body:(old&&old.body)||'',files:(old?old.files||[]:[]).concat(aiFiles(c.files)),assigned:Array.isArray(c.assign)?c.assign.map(emailOf).filter(Boolean):(old?old.assigned||[]:[])};
     await window.PP_saveProgram(g); return 1; }
   if(c.op==='delete_program'){ await window.PP_delProgram(c.id); return 1; }
   if(c.op==='upsert_recruit'){ if(RECR===null&&window.PP_loadRecruits) await window.PP_loadRecruits(); const r0=c.recruit||{}; const id=c.id||r0.id; const old=id&&(RECR||[]).find(x=>x.id===id);
@@ -1085,11 +1090,14 @@ function readFileAI(f){ return new Promise((res,rej)=>{
 }); }
 async function aiSend(text){
   aiLoad(); text=(text||'').trim(); if(!text&&!AIFILES.length){ toast('Type a message'); return; }
-  AICHAT.push({role:'user',text,files:AIFILES}); AIFILES=[]; window._aiDraft=''; AIWAIT=true; render(); window.scrollTo(0,document.body.scrollHeight);
+  const files=AIFILES; AIFILES=[]; window._aiDraft='';
+  AICHAT.push({role:'user',text,files}); AIWAIT=true; render(); window.scrollTo(0,document.body.scrollHeight);
+  for(const f of files){ if(f._file&&(f.kind==='image'||f.kind==='pdf')&&window.PP_upload){ try{ const up=await window.PP_upload(f._file); f.url=up.u; f.k=up.k; }catch(e){ f.upErr=e.message; } } delete f._file; }
   const userIdx=AICHAT.map((m,i)=>m.role==='user'?i:-1).filter(i=>i>=0), keepFiles=new Set(userIdx.slice(-3));
   const msgs=AICHAT.filter(m=>!m.error).map((m,i,arr)=>{ const ix=AICHAT.indexOf(m);
     if(m.role==='assistant') return {role:'assistant',text:(m.text||'')+(m.changes&&m.changes.length?`\n[Proposed ${m.changes.length} change(s): ${m.changes.map(describeOp).join('; ').slice(0,1500)} — ${m.applied?'the coach APPLIED them':m.skipped?'the coach SKIPPED them':'not applied yet'}]`:'')};
-    return {role:'user',text:m.text+((m.files||[]).length&&!keepFiles.has(ix)?`\n[Earlier attachment(s): ${m.files.map(f=>f.name).join(', ')}]`:''),files:keepFiles.has(ix)?(m.files||[]).filter(f=>f.data||f.text):[]}; });
+    const links=(m.files||[]).filter(f=>f.url).map(f=>`${f.name} → ${f.url} (${f.k||f.kind})`), bad=(m.files||[]).filter(f=>f.upErr).map(f=>f.name);
+    return {role:'user',text:m.text+((m.files||[]).length&&!keepFiles.has(ix)?`\n[Earlier attachment(s): ${m.files.map(f=>f.name).join(', ')}]`:'')+(links.length?`\n[Saved attachments you can attach to blocks, programs or videos: ${links.join('; ')}]`:'')+(bad.length?`\n[These attachments could not be saved as files, so they can't be attached (file storage not set up): ${bad.join(', ')}]`:''),files:keepFiles.has(ix)?(m.files||[]).filter(f=>f.data||f.text):[]}; });
   const me=(TEAMLIST||[]).find(x=>ACCT&&x.email===ACCT.email);
   const ctx={today:todayISO(),today_day:DAYNAME(dowOf(todayISO())),team_name:TM()?TM().name:'',squads:TEAMS,current_squad:S.team,coach:me?me.name:ACCT&&ACCT.email,categories:Object.fromEntries(Object.entries(CATS).map(([k,c])=>[k,c.label])),drill_libraries:Object.fromEntries(Object.entries(LIBS).map(([k,l])=>[k,l.label]))};
   try{ const r=await window.PP_aiChat(msgs,ctx); AICHAT.push({role:'assistant',text:r.reply||'',changes:Array.isArray(r.changes)?r.changes.filter(c=>c&&c.op):[]}); }
@@ -1518,7 +1526,7 @@ document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[d
   if(a==='ainew'){ AICHAT=[]; aiSave(); render(); return; }
   if(a==='aiex'){ const el=document.getElementById('ai-in'); if(el){ el.value=id; window._aiDraft=id; el.focus(); } return; }
   if(a==='aisend'){ const el=document.getElementById('ai-in'); aiSend(el?el.value:''); return; }
-  if(a==='aiatt'){ const inp=document.getElementById('ai-file'); inp.onchange=async()=>{ for(const f of [...inp.files]){ try{ AIFILES.push(await readFileAI(f)); }catch(e){ toast(e.message); } } const el=document.getElementById('ai-in'); window._aiDraft=el?el.value:''; render(); window.scrollTo(0,document.body.scrollHeight); }; inp.click(); return; }
+  if(a==='aiatt'){ const inp=document.getElementById('ai-file'); inp.onchange=async()=>{ for(const f of [...inp.files]){ try{ const x=await readFileAI(f); x._file=f; AIFILES.push(x); }catch(e){ toast(e.message); } } const el=document.getElementById('ai-in'); window._aiDraft=el?el.value:''; render(); window.scrollTo(0,document.body.scrollHeight); }; inp.click(); return; }
   if(a==='airmf'){ const el=document.getElementById('ai-in'); window._aiDraft=el?el.value:''; AIFILES.splice(+id,1); render(); return; }
   if(a==='aiapply2'){ aiApply(+id); return; }
   if(a==='aiskip'){ const m=AICHAT[+id]; if(m){ m.skipped=true; aiSave(); render(); } return; }
