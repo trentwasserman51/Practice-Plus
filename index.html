@@ -592,7 +592,7 @@ function renderTop(){
     cal:'<path d="M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
     videos:'<path d="M3 6h13v12H3z M16 10l5-3v10l-5-3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
     templates:'<path d="M4 4h16v6H4z M4 14h7v6H4z M14 14h6v6h-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'};
-  const active = view==='edit'||view==='card'?backTo:view==='team'||view==='prog'||view==='tools'||view==='teamset'||view==='recruit'?'home':view;
+  const active = view==='edit'||view==='card'?backTo:view==='team'||view==='prog'||view==='tools'||view==='teamset'||view==='recruit'||view==='ai'?'home':view;
   document.getElementById('nav').innerHTML=[['home','Home'],['cal','Calendar'],['plans','Plans'],['library','Drills'],['videos','Videos'],['templates','Templates']].filter(x=>!(RO&&x[0]==='templates')).map(([k,l])=>
     `<button class="${active===k?'on':''}" data-act="nav" data-id="${k}"><svg viewBox="0 0 24 24">${ic[k]}</svg>${l}</button>`).join('');
 }
@@ -815,11 +815,14 @@ async function notifSheet(){
     ${on?'<button class="btn full mt" data-act="notifoff">Turn off on this device</button>':''}
     <button class="btn full mt" data-act="close">Close</button>`);
 }
-function notifyPrompt(acts){
+function notifyPrompt(acts,pre){
   if(!window.PP_notify||RO) return;
   const t0=todayISO(), soon=addDays(t0,7);
-  const rel=acts.filter(a=>['cancel','restore','schedule','set_field','add_block','remove_block','set_practice'].includes(a.type)&&(a.from||a.apply_from||t0)<=soon&&((a.to||a.apply_to||a.from||a.apply_from||t0)>=t0));
-  if(!rel.length) return;
+  const rel=pre?[]:acts.filter(a=>['cancel','restore','schedule','set_field','add_block','remove_block','set_practice'].includes(a.type)&&(a.from||a.apply_from||t0)<=soon&&((a.to||a.apply_to||a.from||a.apply_from||t0)>=t0));
+  if(!pre&&!rel.length) return;
+  if(pre){ sheet(`<h3>📣 Let the team know?</h3><p class="muted small">These changes are in the next week. Send a notification?</p>
+    <textarea class="in" id="np-b" rows="5">${esc(pre.text)}</textarea><p class="muted small">To: ${pre.teams.map(teamName).join(' & ')}</p>
+    <div class="grid2 mt"><button class="btn" data-act="close">Skip</button><button class="btn gold" data-act="npsend" data-id="${pre.teams.join(',')}">Send</button></div>`); return; }
   const teams=[...new Set(rel.flatMap(a=>teamsOf(a.team)))];
   const txt=rel.map(a=>describeAct(a).replace(/^Cancel practices \(([^)]*)\)/,'Practice canceled').replace(/ — redo.*$/,'').replace(' (every day)','').replace(', keep lifts',' — lifts still on')).join('\n');
   sheet(`<h3>📣 Let the team know?</h3><p class="muted small">These changes are in the next week. Send a notification?</p>
@@ -956,6 +959,144 @@ function syncRC(){ const g=id=>document.getElementById(id); if(!rcDraft||!g('rc-
   d.name=g('rc-n').value; d.year=g('rc-y').value; d._pos=g('rc-p').value; d.committed=g('rc-cm').checked; d.hometown=g('rc-h').value.trim(); d.hs=g('rc-hs').value.trim(); d.team=g('rc-tm').value.trim(); d.links=g('rc-lk').value.trim();
   d.pot=+g('rc-pot').value||0; d.twoWay=g('rc-tw').checked; d.notes=g('rc-t').value; document.querySelectorAll('.rc-g').forEach(s=>{ if(s.value) d.grades[s.dataset.g]=+s.value; else delete d.grades[s.dataset.g]; }); }
 
+/* ===== AI assistant chat ===== */
+let AICHAT=null, AIWAIT=false, AIFILES=[];
+function aiKey(){ const t=TM(); return 'pp_aichat_'+(t?t.id:'legacy'); }
+function aiLoad(){ if(AICHAT) return; try{ AICHAT=JSON.parse(localStorage.getItem(aiKey())||'[]'); }catch(e){ AICHAT=[]; } }
+function aiSave(){ try{ localStorage.setItem(aiKey(),JSON.stringify(AICHAT.slice(-40).map(m=>({...m,files:(m.files||[]).map(f=>({name:f.name,kind:f.kind}))})))); }catch(e){} }
+function mdLite(t){ const lines=esc(t||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').split('\n'); let h='',ul=false;
+  lines.forEach(l=>{ const m=l.match(/^\s*[-•*]\s+(.*)/); if(m){ if(!ul){h+='<ul style="margin:4px 0 4px 18px;padding:0">';ul=true;} h+='<li>'+m[1]+'</li>'; } else { if(ul){h+='</ul>';ul=false;} h+=(l.trim()?'<div>'+l+'</div>':'<div style="height:6px"></div>'); } });
+  return h+(ul?'</ul>':''); }
+const OPLABEL={upsert_practice:'Practice',delete_practice:'Delete practice',set_practice:'Practices',cancel:'Cancel',restore:'Bring back',add_block:'Add block',remove_block:'Remove block',set_field:'Update',quote:'Quote',gear_rule:'Gear',coach_rule:'Coach',schedule:'Weekly schedule',fill:'Fill calendar',
+  upsert_template:'Template',delete_template:'Delete template',upsert_drill:'Drill',delete_drill:'Delete drill',upsert_video:'Video',delete_video:'Delete video',upsert_program:'Program',delete_program:'Delete program',upsert_recruit:'Recruit',delete_recruit:'Delete recruit'};
+function sqName(t){ return t==='both'?'Both':teamName(t)||t; }
+function blocksLine(bs){ return (bs||[]).map(b=>`${b.name} ${b.min||30}m`).join(' → '); }
+function describeOp(c){
+  const L=OPLABEL[c.op]||c.op;
+  try{ switch(c.op){
+    case 'upsert_practice': { const old=c.id&&S.plans.find(p=>p.id===c.id); const d=c.date||(old&&old.date); const t=c.team||(old&&old.team);
+      const st=c.start||(old&&old.start); let s=`${old?'Change':'Add'} ${sqName(t)} practice ${d?dateStr(d):''}${st?' at '+fmt(toM(st)):''}: ${blocksLine(c.blocks)||'(no blocks)'}`;
+      (c.groups||[]).forEach(g=>{ s+=` · ${g.name} ${fmt(toM(g.start))}: ${blocksLine(g.blocks)}`; }); return s; }
+    case 'delete_practice': { const p=S.plans.find(x=>x.id===c.id); return p?`Delete ${sqName(p.team)} practice ${dateStr(p.date)}`:'Delete a practice'; }
+    case 'upsert_template': return `${c.id&&S.templates.some(t=>t.id===c.id)?'Update':'New'} template “${c.name||''}”: ${blocksLine(c.blocks)}`;
+    case 'delete_template': { const t=S.templates.find(x=>x.id===c.id); return `Delete template “${t?t.name:c.id}”`; }
+    case 'upsert_drill': return `${c.id&&S.drills.some(d=>d.id===c.id)?'Update':'Add'} drill “${c.name||''}”${c.lib&&LIBS[c.lib]?' in '+LIBS[c.lib].label:''}${c.min?' · '+c.min+' min':''}`;
+    case 'delete_drill': { const d=S.drills.find(x=>x.id===c.id); return `Delete drill “${d?d.name:c.id}”`; }
+    case 'upsert_video': return `Add video “${c.title||c.url||''}”${c.tab?' to '+c.tab:''}`;
+    case 'delete_video': return 'Delete a video';
+    case 'upsert_program': return `${c.id?'Update':'New'} program “${c.name||''}”${(c.assign||[]).length?' → '+c.assign.join(', '):''}`;
+    case 'delete_program': return 'Delete a program';
+    case 'upsert_recruit': { const r=c.recruit||{}; return `${c.id||r.id?'Update':'Add'} recruit ${r.name||''}${r.pos?' ('+r.pos+')':''}`; }
+    case 'delete_recruit': return 'Delete a recruit';
+    default: return describeAct({...c,type:c.op});
+  } }catch(e){ return c.summary||L; }
+}
+function mkB(b){ const x={id:uid(),name:String(b.name||'Block').slice(0,80),cat:CATS[b.cat]?b.cat:'other',min:Math.max(1,Math.min(720,+b.min||30)),stations:Array.isArray(b.stations)?b.stations.filter(s=>s&&(s.group||s.drill)).map(s=>({group:String(s.group||''),drill:String(s.drill||''),coach:String(s.coach||'')})):[],notes:'',focus:b.focus||''}; if(b.coach) x.coach=String(b.coach); return x; }
+const okT=t=>typeof t==='string'&&/^\d{1,2}:\d{2}$/.test(t)?(t.length===4?'0'+t:t):null;
+const okD=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)?d:null;
+/* changes that live in the team schedule (applied together, undoable) */
+function runOp(c){
+  switch(c.op){
+    case 'upsert_practice': { let p=c.id&&S.plans.find(x=>x.id===c.id);
+      const teams=p?[p.team]:teamsOf(c.team&&(c.team==='both'||TEAMIDS().includes(c.team))?c.team:S.team); let n=0;
+      teams.forEach(t=>{ let q=p; const date=okD(c.date)||(q&&q.date); if(!date) return;
+        if(!q){ q={id:uid(),team:t,date,start:'15:00',location:'',focus:'',notes:'',gear:gearFor(t,date),quote:weekQuote(t,date),blocks:[],groups:[]}; S.plans.push(q); }
+        q.date=date; if(okT(c.start)) q.start=okT(c.start); ['focus','gear','location','notes','quote'].forEach(k=>{ if(typeof c[k]==='string') q[k]=c[k]; });
+        if(Array.isArray(c.blocks)) q.blocks=c.blocks.map(mkB);
+        if(Array.isArray(c.groups)) q.groups=c.groups.filter(g=>g&&g.name).map(g=>({id:uid(),name:String(g.name),start:okT(g.start)||q.start,blocks:(g.blocks||[]).map(mkB)}));
+        else if(Array.isArray(c.blocks)&&!p) q.groups=[];
+        n++; }); return n; }
+    case 'delete_practice': { const b=S.plans.length; S.plans=S.plans.filter(p=>p.id!==c.id); return b-S.plans.length; }
+    case 'upsert_template': { let t=c.id&&S.templates.find(x=>x.id===c.id); if(!t){ t={id:uid(),name:'',start:'15:00',focus:'',blocks:[],groups:[]}; S.templates.push(t); }
+      if(c.name) t.name=String(c.name); if(okT(c.start)) t.start=okT(c.start); if(typeof c.focus==='string') t.focus=c.focus;
+      if(Array.isArray(c.blocks)) t.blocks=c.blocks.map(mkB); if(Array.isArray(c.groups)) t.groups=c.groups.map(g=>({id:uid(),name:String(g.name||'Group'),start:okT(g.start)||t.start,blocks:(g.blocks||[]).map(mkB)})); return 1; }
+    case 'delete_template': { const b=S.templates.length; S.templates=S.templates.filter(t=>t.id!==c.id); S.rules=(S.rules||[]).filter(r=>r.tplId!==c.id); return b-S.templates.length; }
+    case 'upsert_drill': { let d=c.id&&S.drills.find(x=>x.id===c.id); const lib=LIBS[c.lib]?c.lib:(d?d.lib:'team');
+      if(!d){ d={id:uid(),custom:true,lib,cat:LIBS[lib].cat,name:'',min:10,desc:''}; S.drills.unshift(d); }
+      d.lib=lib; d.cat=LIBS[lib].cat; if(c.name) d.name=String(c.name); if(c.min) d.min=Math.max(1,+c.min||10); if(typeof c.desc==='string') d.desc=c.desc; if(typeof c.video==='string') d.video=c.video; return 1; }
+    case 'delete_drill': { const b=S.drills.length; S.drills=S.drills.filter(d=>d.id!==c.id); return b-S.drills.length; }
+    case 'upsert_video': { if(!S.vids||!S.vids.length) S.vids=JSON.parse(JSON.stringify(VT())); const want=String(c.tab||'').toLowerCase();
+      let tab=S.vids.find(t=>t.id===c.tab)||S.vids.find(t=>t.name.toLowerCase()===want)||(want?null:S.vids[0]);
+      if(!tab){ tab={id:uid(),name:String(c.tab),items:[]}; S.vids.push(tab); }
+      let it=c.id&&S.vids.flatMap(t=>t.items).find(i=>i.id===c.id);
+      if(!it){ it={id:uid(),t:'',u:'',k:'video',g:''}; tab.items.push(it); }
+      if(c.title) it.t=String(c.title); if(c.url) it.u=String(c.url); if(['video','image','doc','folder'].includes(c.kind)) it.k=c.kind; if(typeof c.group==='string') it.g=c.group; if(!it.t) it.t=it.u; return 1; }
+    case 'delete_video': { if(!S.vids) return 0; let n=0; S.vids.forEach(t=>{ const b=t.items.length; t.items=t.items.filter(i=>i.id!==c.id); n+=b-t.items.length; }); return n; }
+    case 'upsert_program': case 'delete_program': case 'upsert_recruit': case 'delete_recruit': return 0;
+    default: return runAct(cleanActs([{...c,type:c.op}])[0]||{})||0;
+  }
+}
+async function runOpAsync(c){
+  const emailOf=x=>{ x=String(x||'').trim(); if(/@/.test(x)) return x.toLowerCase(); const m=(TEAMLIST||[]).find(p=>(p.name||'').toLowerCase()===x.toLowerCase())||(TEAMLIST||[]).find(p=>(p.name||'').toLowerCase().includes(x.toLowerCase())); return m?m.email:null; };
+  if(c.op==='upsert_program'){ const old=c.id&&(PROGS||[]).find(p=>p.id===c.id);
+    const g={id:old?old.id:'pg'+uid(),name:c.name||(old&&old.name)||'Program',body:typeof c.body==='string'?c.body:(old&&old.body)||'',files:old?old.files||[]:[],assigned:Array.isArray(c.assign)?c.assign.map(emailOf).filter(Boolean):(old?old.assigned||[]:[])};
+    await window.PP_saveProgram(g); return 1; }
+  if(c.op==='delete_program'){ await window.PP_delProgram(c.id); return 1; }
+  if(c.op==='upsert_recruit'){ if(RECR===null&&window.PP_loadRecruits) await window.PP_loadRecruits(); const r0=c.recruit||{}; const id=c.id||r0.id; const old=id&&(RECR||[]).find(x=>x.id===id);
+    const r={...(old||{grades:{},interest:3,year:String(new Date().getFullYear()+1)}),...r0,id:old?old.id:(id||'r'+uid())}; if(!r.name){ return 0; } await window.PP_saveRecruit(r); return 1; }
+  if(c.op==='delete_recruit'){ if(RECR===null&&window.PP_loadRecruits) await window.PP_loadRecruits(); await window.PP_delRecruit(c.id); return 1; }
+  return 0;
+}
+async function aiApply(mi){
+  const m=AICHAT[mi]; if(!m||!m.changes) return; const sel=[...document.querySelectorAll('.aic-'+mi+':checked')].map(x=>m.changes[+x.value]); if(!sel.length){ toast('Nothing selected'); return; }
+  const ASYNC=['upsert_program','delete_program','upsert_recruit','delete_recruit'];
+  UNDO={json:JSON.stringify(S),label:'AI: '+(AICHAT.slice(0,mi).reverse().find(x=>x.role==='user')||{text:'change'}).text.slice(0,60)};
+  let n=0; sel.filter(c=>!ASYNC.includes(c.op)).forEach(c=>{ try{ n+=runOp(c)||0; }catch(e){ console.warn(e); } }); save();
+  for(const c of sel.filter(c=>ASYNC.includes(c.op))){ try{ n+=await runOpAsync(c); }catch(e){ toast('One change couldn’t be saved'); } }
+  m.applied=true; m.appliedN=n; aiSave(); render(); toast(n?'Done — '+n+' change'+(n===1?'':'s'):'Done');
+  const acts=sel.filter(c=>['cancel','restore','set_practice','set_field','add_block','remove_block','schedule'].includes(c.op)).map(c=>({...c,type:c.op}));
+  const soon=addDays(todayISO(),7), dated=sel.filter(c=>c.op==='upsert_practice').map(c=>({...c,date:c.date||((S.plans.find(p=>p.id===c.id)||{}).date)})).filter(c=>c.date&&c.date<=soon&&c.date>=todayISO());
+  const lines=[], tms=new Set();
+  dated.forEach(c=>{ const ps=S.plans.filter(p=>p.date===c.date&&(c.id?p.id===c.id:true)&&(!c.id?(c.team==='both'||p.team===c.team||(!c.team&&p.team===S.team)):true)); ps.forEach(p=>{ tms.add(p.team); lines.push(`${teamName(p.team)} ${dateStr(p.date)}: ${planSpan(p)} · ${p.blocks.map(b=>b.name).join(', ')}`); }); });
+  if(acts.length) setTimeout(()=>notifyPrompt(acts),300); else if(lines.length) setTimeout(()=>notifyPrompt([], {text:[...new Set(lines)].join('\n'),teams:[...tms]}),300);
+}
+function vAI(){
+  if(RO) return '<div class="empty">The AI assistant is for coaches.</div>';
+  aiLoad();
+  let h=`<div class="row mt" style="gap:6px"><button class="btn sm" data-act="nav" data-id="home">‹ Home</button><div class="grow"></div><button class="btn sm" data-act="tools">Shortcuts</button>${AICHAT.length?'<button class="btn sm" data-act="ainew">New chat</button>':''}</div>
+  <h2 style="margin-bottom:4px">✦ AI assistant</h2>`;
+  if(UNDO) h+=`<div class="card row" style="gap:8px;border-color:var(--gold)"><span class="grow small">Changed: ${esc(UNDO.label)}</span><button class="btn sm" data-act="undo">Undo</button></div>`;
+  if(!AICHAT.length) h+=`<div class="card glass"><p class="small" style="margin:0 0 8px">Ask for anything in your practice plan. Attach a photo, PDF or file with 📎 and I’ll read it. You’ll see every change before it’s made.</p>
+    ${['Make practices 12–2 open gym until Dec 18, lift 2–3:15 Tue/Thu/Sat, both squads','What do we have this Thursday?','Build a return-to-throw program from this PDF and assign it to Jake','Add a 15 min bunt defense block to every Wednesday in January'].map(x=>`<button class="btn sm full" style="text-align:left;margin-top:6px" data-act="aiex" data-id="${esc(x)}">“${esc(x)}”</button>`).join('')}</div>`;
+  AICHAT.forEach((m,i)=>{
+    if(m.role==='user') h+=`<div style="display:flex;justify-content:flex-end;margin:10px 0"><div style="max-width:85%;background:var(--blue);color:#fff;border-radius:14px 14px 4px 14px;padding:9px 12px;white-space:pre-wrap">${esc(m.text||'')}${(m.files||[]).length?`<div class="small" style="opacity:.85;margin-top:4px">${m.files.map(f=>'📎 '+esc(f.name)).join('<br>')}</div>`:''}</div></div>`;
+    else { h+=`<div style="margin:10px 0"><div class="card" style="margin:0;border-radius:14px 14px 14px 4px;${m.error?'border-color:#ef5350':''}">${mdLite(m.text)}`;
+      if(m.changes&&m.changes.length){ h+=`<div class="mt" style="border-top:1px solid var(--line);padding-top:8px"><div class="small muted" style="margin-bottom:4px">${m.applied?'✓ Applied':m.skipped?'Skipped':'Changes to make'}</div>`;
+        h+=m.changes.map((c,j)=>`<label class="row" style="gap:10px;padding:6px 0;align-items:flex-start;${m.applied?'opacity:.6':''}"><input type="checkbox" class="aic-${i}" value="${j}" ${m.applied||m.skipped?'disabled':''} ${m.skipped?'':'checked'} style="width:20px;height:20px;margin-top:1px;flex:none"><span class="small">${esc(describeOp(c))}</span></label>`).join('');
+        if(!m.applied&&!m.skipped) h+=`<div class="grid2 mt"><button class="btn" data-act="aiskip" data-id="${i}">Skip</button><button class="btn gold" data-act="aiapply2" data-id="${i}">Apply</button></div>`;
+        h+='</div>'; }
+      h+='</div></div>'; }
+  });
+  if(AIWAIT) h+=`<div class="card" style="width:max-content;border-radius:14px 14px 14px 4px"><span class="muted">Thinking…</span></div>`;
+  h+=`<div style="position:sticky;bottom:calc(var(--navh,70px) + 8px);margin-top:12px;background:var(--bg,#0b1220);padding:8px 0 4px">
+    ${AIFILES.length?`<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:6px">${AIFILES.map((f,i)=>`<span class="pill">📎 ${esc(f.name)} <button data-act="airmf" data-id="${i}" style="background:none;border:0;color:inherit;cursor:pointer" aria-label="Remove file">✕</button></span>`).join('')}</div>`:''}
+    <div class="row" style="gap:6px;align-items:flex-end"><button class="btn" data-act="aiatt" aria-label="Attach a file" style="padding:10px 12px">📎</button>
+    <textarea class="in grow" id="ai-in" rows="2" placeholder="Ask or tell it what to change…" style="resize:none">${esc(window._aiDraft||'')}</textarea>
+    <button class="btn gold" data-act="aisend" ${AIWAIT?'disabled':''} style="padding:10px 14px">Send</button></div>
+    <input type="file" id="ai-file" multiple accept="image/*,application/pdf,.pdf,.txt,.csv,.md,.json" style="display:none"></div>`;
+  return h;
+}
+function readFileAI(f){ return new Promise((res,rej)=>{
+  const n=f.name||'file', t=(f.type||'').toLowerCase();
+  if(t.startsWith('image/')){ const img=new Image(), u=URL.createObjectURL(f); img.onload=()=>{ const sc=Math.min(1,1600/Math.max(img.width,img.height)); const c=document.createElement('canvas'); c.width=Math.round(img.width*sc); c.height=Math.round(img.height*sc); c.getContext('2d').drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(u); res({name:n,kind:'image',type:'image/jpeg',data:c.toDataURL('image/jpeg',0.85).split(',')[1]}); }; img.onerror=()=>rej(new Error('Couldn’t read that picture')); img.src=u; return; }
+  if(t==='application/pdf'||/\.pdf$/i.test(n)){ if(f.size>12e6) return rej(new Error('PDF is too big (12 MB max)')); const r=new FileReader(); r.onload=()=>res({name:n,kind:'pdf',type:'application/pdf',data:String(r.result).split(',')[1]}); r.onerror=()=>rej(new Error('Couldn’t read that PDF')); r.readAsDataURL(f); return; }
+  if(/^text\//.test(t)||/\.(txt|csv|md|json)$/i.test(n)){ const r=new FileReader(); r.onload=()=>res({name:n,kind:'text',text:String(r.result).slice(0,200000)}); r.onerror=()=>rej(new Error('Couldn’t read that file')); r.readAsText(f); return; }
+  rej(new Error('Save '+n+' as a PDF, picture or CSV first, then attach it'));
+}); }
+async function aiSend(text){
+  aiLoad(); text=(text||'').trim(); if(!text&&!AIFILES.length){ toast('Type a message'); return; }
+  AICHAT.push({role:'user',text,files:AIFILES}); AIFILES=[]; window._aiDraft=''; AIWAIT=true; render(); window.scrollTo(0,document.body.scrollHeight);
+  const userIdx=AICHAT.map((m,i)=>m.role==='user'?i:-1).filter(i=>i>=0), keepFiles=new Set(userIdx.slice(-3));
+  const msgs=AICHAT.filter(m=>!m.error).map((m,i,arr)=>{ const ix=AICHAT.indexOf(m);
+    if(m.role==='assistant') return {role:'assistant',text:(m.text||'')+(m.changes&&m.changes.length?`\n[Proposed ${m.changes.length} change(s): ${m.changes.map(describeOp).join('; ').slice(0,1500)} — ${m.applied?'the coach APPLIED them':m.skipped?'the coach SKIPPED them':'not applied yet'}]`:'')};
+    return {role:'user',text:m.text+((m.files||[]).length&&!keepFiles.has(ix)?`\n[Earlier attachment(s): ${m.files.map(f=>f.name).join(', ')}]`:''),files:keepFiles.has(ix)?(m.files||[]).filter(f=>f.data||f.text):[]}; });
+  const me=(TEAMLIST||[]).find(x=>ACCT&&x.email===ACCT.email);
+  const ctx={today:todayISO(),today_day:DAYNAME(dowOf(todayISO())),team_name:TM()?TM().name:'',squads:TEAMS,current_squad:S.team,coach:me?me.name:ACCT&&ACCT.email,categories:Object.fromEntries(Object.entries(CATS).map(([k,c])=>[k,c.label])),drill_libraries:Object.fromEntries(Object.entries(LIBS).map(([k,l])=>[k,l.label]))};
+  try{ const r=await window.PP_aiChat(msgs,ctx); AICHAT.push({role:'assistant',text:r.reply||'',changes:Array.isArray(r.changes)?r.changes.filter(c=>c&&c.op):[]}); }
+  catch(e){ AICHAT.push({role:'assistant',error:true,text:e.message==='ai-off'?'The AI isn’t connected yet. Finish the AI setup in Supabase (the pp-ai function and your ANTHROPIC_API_KEY).':e.message==='ai-old'?'The pp-ai code in Supabase is the old version. Paste in the new pp-ai code and deploy it.':e.message==='not-coach'?'Only coaches can use the AI.':'I couldn’t answer just now. Try again in a minute.'}); }
+  AIWAIT=false; aiSave(); if(view==='ai'){ render(); window.scrollTo(0,document.body.scrollHeight); }
+}
+
 let AIRES=null, AIBUSY=false;
 function vTools(){
   const t=S.team, st=setOf(t), nextMon=addDays(weekStart(todayISO()),7);
@@ -965,15 +1106,8 @@ function vTools(){
   let h=`<div class="row mt"><button class="btn sm" data-act="nav" data-id="home">‹ Home</button><div class="grow"></div></div>
   <h2>Shortcuts & AI</h2>`;
   if(UNDO) h+=`<div class="card row" style="gap:8px;border-color:var(--gold)"><span class="grow small">Changed: ${esc(UNDO.label)}</span><button class="btn sm" data-act="undo">Undo</button></div>`;
-  h+=`<div class="card"><b>✦ Ask AI</b><p class="muted small" style="margin:4px 0 8px">Tell it what you want in plain words. It shows you the changes first, and nothing happens until you tap Apply.</p>
-  <textarea class="in" id="ai-q" rows="3" placeholder="e.g. Blue shirts and grey pants every Tuesday and Friday · Cancel practice Thanksgiving week but keep lifts · Add a 15 min bunt defense block to the start of every Wednesday practice in December">${esc(window._aiq||'')}</textarea>
-  <button class="btn gold full mt" data-act="aiask" ${AIBUSY?'disabled':''}>${AIBUSY?'Thinking…':'Ask AI'}</button>`;
-  if(AIRES){ if(AIRES.error) h+=`<p class="small mt" style="color:#ef5350">${esc(AIRES.error)}</p>`;
-    if(AIRES.summary) h+=`<p class="small mt">${esc(AIRES.summary)}</p>`;
-    if(AIRES.question) h+=`<p class="small mt"><b>Question:</b> ${esc(AIRES.question)}</p>`;
-    if(AIRES.acts&&AIRES.acts.length){ h+=`<div class="mt">${AIRES.acts.map((a,i)=>`<label class="row" style="gap:10px;padding:8px 0;border-top:1px solid var(--line);align-items:flex-start"><input type="checkbox" class="ai-sel" value="${i}" checked style="width:20px;height:20px;margin-top:2px"><span class="small">${esc(describeAct(a))}</span></label>`).join('')}</div>
-      <div class="grid2 mt"><button class="btn" data-act="aiclear">Discard</button><button class="btn gold" data-act="aiapply">Apply</button></div>`; } }
-  h+=`</div><div class="vgh">Quick shortcuts · ${esc(teamName(t))}</div>`;
+  h+=`<button class="card" data-act="ai" style="display:block;width:100%;text-align:left;cursor:pointer;border-color:var(--gold);color:inherit;font:inherit"><b>✦ AI assistant</b><div class="muted small" style="margin-top:4px">Chat with it, attach photos or PDFs, and have it change anything in your plan.</div></button>`;
+  h+=`<div class="vgh">Quick shortcuts · ${esc(teamName(t))}</div>`;
   h+=sec('📣 Send a notification',`<label class="f" for="ns-b">Message</label><textarea class="in" id="ns-b" rows="3" placeholder="e.g. Practice moved inside to the gym today"></textarea>
     <label class="f mt" for="ns-to" style="display:block">Send to</label><select class="in" id="ns-to"><option value="all">Everyone</option>${TEAMS.map(x=>`<option value="${x.id}" ${x.id===t?'selected':''}>${esc(x.name)}</option>`).join('')}<option value="pick">Certain players…</option></select>
     <div id="ns-pk" style="display:none" class="mt">${(TEAMLIST||[]).map(m=>`<label class="row" style="gap:10px;padding:6px 0"><input type="checkbox" class="ns-p" value="${esc(m.email)}" style="width:20px;height:20px"><span class="small">${esc(pName(m))}</span></label>`).join('')||'<p class="muted small">Open Players & programs once to load your roster.</p>'}</div>
@@ -1031,7 +1165,7 @@ function vHome(){
   <p class="muted small" style="margin-top:-6px">${ACCT?esc(ACCT.email)+' · '+(coach?'Coach':'Player'):''}</p>
   ${coach&&TM()&&!S.setupDone?setupCard():''}`;
   if(coach) h+=`<div class="tiles">
-    <button class="tile gold" data-act="tools"><span class="ti">✦</span><b>AI & Shortcuts</b><span class="small">Gear, cancels, quotes, ask AI</span></button>
+    <button class="tile gold" data-act="ai"><span class="ti">✦</span><b>AI assistant</b><span class="small">Chat, attach files, change anything · Shortcuts</span></button>
     <button class="tile" data-act="teamview"><span class="ti">👥</span><b>Players & programs</b><span class="small">Profiles and assigned programs</span></button>
     ${TM()?`<button class="tile" data-act="recruit"><span class="ti">🎯</span><b>Recruiting</b><span class="small">Coaches only · board, grades, notes</span></button>`:''}
     <button class="tile" data-act="notif"><span class="ti">🔔</span><b>Notifications</b><span class="small">9 AM practice alert & messages</span></button>
@@ -1067,6 +1201,7 @@ function render(){
   else if(view==='home') app.innerHTML=vHome();
   else if(view==='teamset') app.innerHTML=vTeamSet();
   else if(view==='recruit') app.innerHTML=vRecruit();
+  else if(view==='ai') app.innerHTML=vAI();
 }
 
 function vPlans(){
@@ -1379,6 +1514,14 @@ document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[d
     const r={id:d.id,name:d.name.trim(),year:d.year,committed:!!d.committed,pos:isP?'P':d._pos,throws:/^[LR]HP$/.test(d._pos)?d._pos[0]:(isP?(d.throws||''):''),hometown:d.hometown,hs:d.hs,team:d.team,links:d.links,interest:d.interest||0,pot:d.pot||0,twoWay:!!d.twoWay,notes:d.notes,grades:Object.fromEntries(Object.entries(d.grades).filter(([k])=>keep.has(k)))};
     closeSheet(); window.PP_saveRecruit(r).then(()=>{ render(); const i=rcShown.indexOf(r.id); if(i>-1) rcViewSheet(i); }).catch(()=>toast('Couldn’t save. Try again.')); return; }
   if(a==='rcdel'){ const d=rcDraft; confirmSheet('Delete '+d.name+'?',()=>window.PP_delRecruit(d.id).then(()=>render()).catch(()=>toast('Couldn’t delete')),'Delete'); return; }
+  if(a==='ai'){ view='ai'; render(); window.scrollTo(0,document.body.scrollHeight); return; }
+  if(a==='ainew'){ AICHAT=[]; aiSave(); render(); return; }
+  if(a==='aiex'){ const el=document.getElementById('ai-in'); if(el){ el.value=id; window._aiDraft=id; el.focus(); } return; }
+  if(a==='aisend'){ const el=document.getElementById('ai-in'); aiSend(el?el.value:''); return; }
+  if(a==='aiatt'){ const inp=document.getElementById('ai-file'); inp.onchange=async()=>{ for(const f of [...inp.files]){ try{ AIFILES.push(await readFileAI(f)); }catch(e){ toast(e.message); } } const el=document.getElementById('ai-in'); window._aiDraft=el?el.value:''; render(); window.scrollTo(0,document.body.scrollHeight); }; inp.click(); return; }
+  if(a==='airmf'){ const el=document.getElementById('ai-in'); window._aiDraft=el?el.value:''; AIFILES.splice(+id,1); render(); return; }
+  if(a==='aiapply2'){ aiApply(+id); return; }
+  if(a==='aiskip'){ const m=AICHAT[+id]; if(m){ m.skipped=true; aiSave(); render(); } return; }
   if(a==='notif'){ notifSheet(); return; }
   if(a==='notifon'){ const teams=[...document.querySelectorAll('.nt-t:checked')].map(x=>x.value); if(!teams.length){toast('Pick a team');return;}
     window.PP_pushOn(teams).then(()=>{ try{localStorage.setItem('pp_notif_on','1');}catch(e){} closeSheet(); toast('Notifications on'); render(); }).catch(e=>toast(e.message==='denied'?'Notifications were blocked. Allow them in Settings.':e.message==='off'?'Notifications aren’t set up yet.':'Couldn’t turn on notifications')); return; }
@@ -1517,6 +1660,7 @@ document.addEventListener('input',e=>{
   if(f){const p=curPlan(); p[f]=e.target.value; if(f==='quote'){const w=weekStart(p.date); S.plans.forEach(x=>{if(x.team===p.team&&weekStart(x.date)===w) x.quote=p.quote;});} save();
     if(f==='start'||f==='date'){ /* re-render times without losing focus on text fields */ const y=window.scrollY; render(); window.scrollTo(0,y);} }
   if(e.target.dataset.gf){const g=sched(curPlan()).obj; g[e.target.dataset.gf]=e.target.value; save(); if(e.target.dataset.gf==='start'){const y=window.scrollY; render(); window.scrollTo(0,y);}}
+  if(e.target.id==='ai-in'){ window._aiDraft=e.target.value; return; }
   if(e.target.id==='rc-q'){rcQ=e.target.value; const pos=e.target.selectionStart; render(); const q=document.getElementById('rc-q'); q.focus(); q.setSelectionRange(pos,pos); return;}
   if(e.target.id==='vidq'){vidQ=e.target.value; const pos=e.target.selectionStart; render(); const q=document.getElementById('vidq'); q.focus(); q.setSelectionRange(pos,pos);}
   if(e.target.id==='libq'){libQ=e.target.value; const pos=e.target.selectionStart; render(); const q=document.getElementById('libq'); q.focus(); q.setSelectionRange(pos,pos);}
@@ -1610,6 +1754,11 @@ window.PP_upload=async f=>{ if(RO) throw new Error('Only coaches can upload');
   if(!r.ok){ let m=''; try{m=(await r.json()).message||'';}catch(e){} throw new Error(/bucket/i.test(m)?'File storage isn’t set up yet (run the storage setup in Supabase).':'Upload failed'+(m?': '+m:'')); }
   return {n:f.name,u:C.url+'/storage/v1/object/public/pp-files/'+path,k:/^image\//.test(g.type)?'image':'file'}; };
 let EXT=true;
+window.PP_aiChat=async(messages,context)=>{ const t=await tok(); let r;
+  try{ r=await fetch(C.url+'/functions/v1/pp-ai',{method:'POST',headers:{apikey:C.key,Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({team_id:TEAM&&TEAM.id,messages,context})}); }catch(e){ throw new Error('ai-off'); }
+  if(r.status===404) throw new Error('ai-off'); if(r.status===403) throw new Error('not-coach');
+  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error==='no-key'?'ai-off':j.error==='empty'?'ai-old':'ai-fail');
+  if(typeof j.reply!=='string') throw new Error('ai-old'); return j; };
 
 const VAPID='BP5hyb8eDDUU92cHQuVLZ-ketqsoHygwuF8aZ08yLGJZ00v4vIv7efydb767rnxWy9OydlAwCHFoPYvsCdwaEoE';
 function b64u(s){const p='='.repeat((4-s.length%4)%4);const b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0));}
