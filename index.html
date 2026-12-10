@@ -876,6 +876,8 @@ const RGV=Array.from({length:13},(_,i)=>20+i*5);
 const RG=[["p","Pitchers",["P","LHP","RHP"],["LHP","RHP"]],["c","Catchers",["C"],[]],["mid","Middle IF",["SS","2B","MIF"],["SS","2B","MIF"]],["cor","Corner IF",["1B","3B"],["1B","3B"]],["of","Outfield",["LF","CF","RF","OF"],["LF","CF","RF","OF"]],["oth","Util/Other",["UT","DH","TBD"],["UT","DH","TBD"]]];
 const rDisp=r=>r.pos==="P"&&r.throws?r.throws+"HP":r.pos;
 const rYr=r=>r.year||String(new Date().getFullYear()+1);
+const rSq=r=>r.squad||TEAMS[0].id; /* each squad (Baseball, Softball…) has its own board; older recruits belong to the first squad */
+const rMine=()=>(RECR||[]).filter(r=>rSq(r)===S.team);
 const rSets=r=>r.twoWay?[RHT,RPT]:(r.pos==="P"?[RPT]:[RHT]);
 const rAvg=r=>{const v=rSets(r).flat().map(([k])=>r.grades&&r.grades[k]).filter(Boolean);return v.length?v.reduce((a,b)=>a+b)/v.length:0};
 const rOvr=r=>{const a=rAvg(r);return a?Math.min(80,Math.max(20,Math.round(a/5)*5)):0};
@@ -884,16 +886,17 @@ const RLN={"x.com":"X","twitter.com":"Twitter","instagram.com":"Instagram","perf
 function rLinks(s){return (s||"").split(/\s+/).filter(Boolean).map(u=>{try{const x=new URL(/^https?:\/\//i.test(u)?u:"https://"+u);if(!/^https?:$/.test(x.protocol))return null;let h=x.hostname.replace(/^www\./,""),l=h;for(const k in RLN)if(h===k||h.endsWith("."+k)){l=RLN[k];break;}return {u:x.href,l}}catch(e){return null}}).filter(Boolean)}
 const rLinkHTML=r=>{const a=rLinks(r.links);return a.length?`<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">${a.map(x=>`<a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" data-stop="1" class="pill" style="text-decoration:none;color:var(--gold2)">${esc(x.l)} ↗</a>`).join("")}</div>`:""};
 const rStars=n=>`<span style="color:var(--gold);letter-spacing:2px">${"★".repeat(n)}<span style="opacity:.3">${"★".repeat(5-n)}</span></span>`;
-function rYears(){ const y=new Date().getFullYear(); const s=new Set([String(y+1),String(y+2)]); (RECR||[]).forEach(r=>s.add(rYr(r))); return [...s].sort(); }
+function rYears(){ const y=new Date().getFullYear(); const s=new Set([String(y+1),String(y+2)]); rMine().forEach(r=>s.add(rYr(r))); return [...s].sort(); }
 const rInY=(r,k)=>k==="all"||(k==="com"?!!r.committed:rYr(r)===k);
 const rInG=r=>{const g=RG.find(x=>x[0]===rcGrp);return !g||(rcSub?rDisp(r)===rcSub:g[2].includes(rDisp(r)))};
 function vRecruit(){
   if(RO) return '<div class="empty">Recruiting is for coaches only.</div>';
   if(!TM()) return '<div class="empty">Recruiting turns on after you run the teams setup in Supabase.</div>';
   if(RECR===null){ window.PP_loadRecruits&&window.PP_loadRecruits(); return '<h2>Recruiting</h2><div class="empty">Loading…</div>'; }
+  const ALL=rMine();
   const yrs=rYears(); if(!rcYr) rcYr=yrs.includes(String(new Date().getFullYear()+1))?String(new Date().getFullYear()+1):yrs[0];
-  const base=RECR.filter(r=>rInY(r,rcYr));
-  const locs=[...new Set(RECR.map(rLoc).filter(Boolean))].sort();
+  const base=ALL.filter(r=>rInY(r,rcYr));
+  const locs=[...new Set(ALL.map(rLoc).filter(Boolean))].sort();
   const q=rcQ.toLowerCase();
   let list=base.filter(r=>rInG(r)&&(!rcLoc||rLoc(r)===rcLoc)&&(r.interest||0)>=rcInt&&(!q||[r.name,r.hometown,r.hs,r.team,r.notes,r.pos].join(" ").toLowerCase().includes(q)));
   const cmp={int:(a,b)=>(b.interest||0)-(a.interest||0)||a.name.localeCompare(b.name),pos:(a,b)=>RPOS.indexOf(rDisp(a))-RPOS.indexOf(rDisp(b))||a.name.localeCompare(b.name),loc:(a,b)=>(a.hometown||"").localeCompare(b.hometown||""),name:(a,b)=>a.name.localeCompare(b.name),ovr:(a,b)=>rOvr(b)-rOvr(a)||rAvg(b)-rAvg(a)||(b.pot||0)-(a.pot||0)||a.name.localeCompare(b.name),pot:(a,b)=>(b.pot||0)-(a.pot||0)||rAvg(b)-rAvg(a)||a.name.localeCompare(b.name)};
@@ -901,8 +904,8 @@ function vRecruit(){
   const on=c=>c?'on':'';
   const g=RG.find(x=>x[0]===rcGrp);
   let h=`<div class="row mt"><button class="btn sm" data-act="nav" data-id="home">‹ Home</button><div class="grow"></div><span class="muted small">🔒 Coaches only</span></div>
-  <div class="row" style="align-items:flex-end"><h2 class="grow">Recruiting</h2><span class="muted small" style="margin-bottom:12px">${list.length} of ${base.length}</span></div>
-  <div class="chips" style="overflow-x:auto;flex-wrap:nowrap">${[...yrs.map(y=>[y,y+' Grads']),["com","Committed ✓"],["all","All"]].map(([k,l])=>`<button class="${on(rcYr===k)}" data-act="rcyr" data-id="${k}">${l} <span style="opacity:.6">${RECR.filter(r=>rInY(r,k)).length}</span></button>`).join("")}</div>
+  <div class="row" style="align-items:flex-end"><h2 class="grow">Recruiting · ${esc(teamName(S.team))}</h2><span class="muted small" style="margin-bottom:12px">${list.length} of ${base.length}</span></div>
+  <div class="chips" style="overflow-x:auto;flex-wrap:nowrap">${[...yrs.map(y=>[y,y+' Grads']),["com","Committed ✓"],["all","All"]].map(([k,l])=>`<button class="${on(rcYr===k)}" data-act="rcyr" data-id="${k}">${l} <span style="opacity:.6">${ALL.filter(r=>rInY(r,k)).length}</span></button>`).join("")}</div>
   <div class="chips" style="overflow-x:auto;flex-wrap:nowrap"><button class="${on(rcGrp==='all')}" data-act="rcgrp" data-id="all">All <span style="opacity:.6">${base.length}</span></button>${RG.map(x=>`<button class="${on(rcGrp===x[0])}" data-act="rcgrp" data-id="${x[0]}">${x[1]} <span style="opacity:.6">${base.filter(r=>x[2].includes(rDisp(r))).length}</span></button>`).join("")}</div>
   ${g&&g[3].length?`<div class="chips" style="overflow-x:auto;flex-wrap:nowrap"><button class="${on(!rcSub)}" data-act="rcsub" data-id="">All ${g[1]}</button>${g[3].map(p=>`<button class="${on(rcSub===p)}" data-act="rcsub" data-id="${p}">${p} <span style="opacity:.6">${base.filter(r=>rDisp(r)===p).length}</span></button>`).join("")}</div>`:''}
   <input class="in" id="rc-q" type="search" placeholder="Search name, hometown, notes" value="${esc(rcQ)}">
@@ -919,7 +922,7 @@ function vRecruit(){
       ${o||r.pot?`<div class="row small" style="gap:6px;margin-top:6px">${o?`<span class="pill">OVR <b>${o}</b></span>`:''}${r.pot?`<span class="pill">POT <b>${r.pot}</b></span>`:''}</div>`:''}
       ${gl.length?`<div class="muted small" style="margin-top:4px">${gl.join(' · ')}</div>`:''}
       ${r.notes?`<div class="small" style="margin-top:6px;opacity:.85;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap">${esc(r.notes)}</div>`:''}</div>`; }).join("")
-    :`<div class="empty">${RECR.length?'No recruits match these filters.':'No recruits yet. Tap “+ Add recruit” to start your board.'}</div>`;
+    :`<div class="empty">${ALL.length?'No recruits match these filters.':`No ${esc(teamName(S.team))} recruits yet. Tap “+ Add recruit” to start this board.`}</div>`;
   return h+'</div>';
 }
 function rcViewSheet(i){
@@ -1038,7 +1041,7 @@ async function runOpAsync(c){
     await window.PP_saveProgram(g); return 1; }
   if(c.op==='delete_program'){ await window.PP_delProgram(c.id); return 1; }
   if(c.op==='upsert_recruit'){ if(RECR===null&&window.PP_loadRecruits) await window.PP_loadRecruits(); const r0=c.recruit||{}; const id=c.id||r0.id; const old=id&&(RECR||[]).find(x=>x.id===id);
-    const r={...(old||{grades:{},interest:3,year:String(new Date().getFullYear()+1)}),...r0,id:old?old.id:(id||'r'+uid())}; if(!r.name){ return 0; } await window.PP_saveRecruit(r); return 1; }
+    const r={...(old||{grades:{},interest:3,year:String(new Date().getFullYear()+1),squad:S.team}),...r0,id:old?old.id:(id||'r'+uid())}; if(!TEAMS.some(t=>t.id===r.squad)) r.squad=old&&old.squad||S.team; if(!r.name){ return 0; } await window.PP_saveRecruit(r); return 1; }
   if(c.op==='delete_recruit'){ if(RECR===null&&window.PP_loadRecruits) await window.PP_loadRecruits(); await window.PP_delRecruit(c.id); return 1; }
   return 0;
 }
@@ -1519,7 +1522,7 @@ document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[d
   if(a==='rcstar'){ syncRC(); rcDraft.interest=+id; rcEditSheet(); return; }
   if(a==='rcsave'){ syncRC(); const d=rcDraft; if(!d.name.trim()){ toast('Enter a name'); return; }
     const isP=["P","LHP","RHP"].includes(d._pos), keep=new Set(rSets({pos:isP?'P':d._pos,twoWay:d.twoWay}).flat().map(([k])=>k));
-    const r={id:d.id,name:d.name.trim(),year:d.year,committed:!!d.committed,pos:isP?'P':d._pos,throws:/^[LR]HP$/.test(d._pos)?d._pos[0]:(isP?(d.throws||''):''),hometown:d.hometown,hs:d.hs,team:d.team,links:d.links,interest:d.interest||0,pot:d.pot||0,twoWay:!!d.twoWay,notes:d.notes,grades:Object.fromEntries(Object.entries(d.grades).filter(([k])=>keep.has(k)))};
+    const r={id:d.id,squad:d.squad||S.team,name:d.name.trim(),year:d.year,committed:!!d.committed,pos:isP?'P':d._pos,throws:/^[LR]HP$/.test(d._pos)?d._pos[0]:(isP?(d.throws||''):''),hometown:d.hometown,hs:d.hs,team:d.team,links:d.links,interest:d.interest||0,pot:d.pot||0,twoWay:!!d.twoWay,notes:d.notes,grades:Object.fromEntries(Object.entries(d.grades).filter(([k])=>keep.has(k)))};
     closeSheet(); window.PP_saveRecruit(r).then(()=>{ render(); const i=rcShown.indexOf(r.id); if(i>-1) rcViewSheet(i); }).catch(()=>toast('Couldn’t save. Try again.')); return; }
   if(a==='rcdel'){ const d=rcDraft; confirmSheet('Delete '+d.name+'?',()=>window.PP_delRecruit(d.id).then(()=>render()).catch(()=>toast('Couldn’t delete')),'Delete'); return; }
   if(a==='ai'){ view='ai'; render(); window.scrollTo(0,document.body.scrollHeight); return; }
