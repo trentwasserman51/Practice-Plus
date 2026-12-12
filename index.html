@@ -255,7 +255,7 @@ function weekQuote(team,date){const w=weekStart(date);const q=(S.plans||[]).find
 function presetCoach(b,team){ const CP=(S.settings&&S.settings[team]&&S.settings[team].coach)||{}; if(!b||!Object.values(CP).some(Boolean)) return; if(b.coach===undefined&&CP[b.cat]) b.coach=CP[b.cat];
   (b.stations||[]).forEach(x=>{ if(x._p) return; x._p=1; if(!x.coach){ if(CP.def&&/defen|fungo|ground ?ball|fly ?ball/i.test(x.drill||'')) x.coach=CP.def; else if(CP.hit&&/hit|bp|cage|tee/i.test(x.drill||'')) x.coach=CP.hit; } }); }
 function presetAll(){ const t=todayISO(); (S.plans||[]).filter(p=>p.date>=t).forEach(p=>[...p.blocks,...(p.groups||[]).flatMap(g=>g.blocks)].forEach(b=>presetCoach(b,p.team))); }
-let calWeek=weekStart(todayISO()), calMode='week', calMonth=todayISO().slice(0,7), backTo='plans', newDate=null;
+let calWeek=weekStart(todayISO()), calMode='week', calMonth=todayISO().slice(0,7), backTo='cal', newDate=null;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function seed(){
@@ -592,8 +592,8 @@ function renderTop(){
     cal:'<path d="M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
     videos:'<path d="M3 6h13v12H3z M16 10l5-3v10l-5-3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
     templates:'<path d="M4 4h16v6H4z M4 14h7v6H4z M14 14h6v6h-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'};
-  const active = view==='edit'||view==='card'?backTo:view==='team'||view==='prog'||view==='tools'||view==='teamset'||view==='recruit'||view==='ai'?'home':view;
-  document.getElementById('nav').innerHTML=[['home','Home'],['cal','Calendar'],['plans','Plans'],['library','Drills'],['videos','Videos'],['templates','Templates']].filter(x=>!(RO&&x[0]==='templates')).map(([k,l])=>
+  const active = view==='live'?'cal':view==='edit'||view==='card'?backTo:view==='team'||view==='prog'||view==='tools'||view==='teamset'||view==='recruit'||view==='ai'?'home':view;
+  document.getElementById('nav').innerHTML=[['home','Home'],['cal','Calendar'],['library','Drills'],['videos','Videos'],['templates','Templates']].filter(x=>!(RO&&x[0]==='templates')).map(([k,l])=>
     `<button class="${active===k?'on':''}" data-act="nav" data-id="${k}"><svg viewBox="0 0 24 24">${ic[k]}</svg>${l}</button>`).join('');
 }
 
@@ -655,19 +655,25 @@ function myProgsCard(){
   if(!RO||!PROGS||!PROGS.length) return '';
   return `<div class="vgh">My programs</div>`+PROGS.map(g=>`<div class="card" data-act="prog" data-id="${esc(g.id)}" style="cursor:pointer"><div class="row"><b class="grow">${esc(g.name)}</b><span class="muted">›</span></div>${g.body?`<div class="muted small" style="margin-top:4px">${esc(g.body.split('\n')[0].slice(0,90))}</div>`:''}</div>`).join('');
 }
+function progBody(g){ const items=progItems(g); if(!items.length) return '<div class="card"><span class="muted">No details written.</span></div>';
+  if(RO){ const n=items.filter((_,i)=>chkDone(g.id,ACCT.email,i)).length;
+    return `<div class="card"><div class="row" style="margin-bottom:6px"><b class="grow small">Tap each line when you finish it</b><span class="pill">${n}/${items.length}</span></div>${items.map((t,i)=>{ const d=chkDone(g.id,ACCT.email,i); return `<button data-act="pchk" data-id="${esc(g.id)}|${i}" class="row" style="gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:10px 0;color:inherit;font:inherit;cursor:pointer"><span style="width:24px;height:24px;flex:none;border-radius:6px;border:2px solid ${d?'var(--gold)':'var(--muted)'};display:inline-flex;align-items:center;justify-content:center;${d?'background:var(--gold);color:#111a33':''}">${d?'✓':''}</span><span class="grow" style="${d?'opacity:.6;text-decoration:line-through':''}">${esc(t)}</span></button>`; }).join('')}</div>`; }
+  const prog=(g.assigned||[]).map(e=>{ const done=items.filter((_,i)=>chkDone(g.id,e,i)).length, last=(PCHK||[]).filter(c=>c.program_id===g.id&&c.email===e).map(c=>c.done_at).sort().pop();
+    return `<div class="row small" style="gap:8px;padding:6px 0;border-top:1px solid var(--line)"><span class="grow">${esc(pName((TEAMLIST||[]).find(m=>m.email===e)||{email:e}))}</span><span class="muted">${last?'last '+new Date(last).toLocaleDateString(undefined,{month:'short',day:'numeric'}):'not started'}</span><b>${done}/${items.length}</b></div>`; }).join('');
+  return `<div class="card" style="white-space:pre-wrap;line-height:1.5">${esc(g.body)}</div>${prog?`<div class="card"><b class="small">Player progress</b>${prog}</div>`:''}`; }
 function vProg(){
   const g=(PROGS||[]).find(x=>x.id===progId);
   if(!g) return `<button class="btn sm" data-act="progback">‹ Back</button><div class="empty">That program isn’t available.</div>`;
-  const L=(g.body||'').split('\n');
   const who=!RO?`<p class="muted small">Assigned to: ${(g.assigned||[]).map(e=>esc(pName((TEAMLIST||[]).find(m=>m.email===e)||{email:e}))).join(', ')||'nobody yet'}</p>`:'';
   return `<button class="btn sm" data-act="progback">‹ Back</button><h2 style="margin-top:12px">${esc(g.name)}</h2>${who}
-  <div class="card" style="white-space:pre-wrap;line-height:1.5">${L.join('\n').trim()?esc(g.body):'<span class="muted">No details written.</span>'}</div>${progFilesHTML(g.files)}
+  ${progBody(g)}${progFilesHTML(g.files)}
   ${!RO?`<button class="btn gold full mt" data-act="progedit" data-id="${esc(g.id)}">Edit program</button>`:''}
   ${g.updated_at?`<p class="muted small mt">Updated ${new Date(g.updated_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</p>`:''}`;
 }
 function vTeam(){
-  let h=`<h2>Players & programs</h2><div class="chips mt" style="margin-bottom:8px"><button class="${teamTab==='players'?'on':''}" data-act="teamtab" data-id="players">Players</button><button class="${teamTab==='programs'?'on':''}" data-act="teamtab" data-id="programs">Programs</button></div>`;
+  let h=`<h2>Players & programs</h2><div class="chips mt" style="margin-bottom:8px"><button class="${teamTab==='players'?'on':''}" data-act="teamtab" data-id="players">Players</button><button class="${teamTab==='programs'?'on':''}" data-act="teamtab" data-id="programs">Programs</button>${TM()?`<button class="${teamTab==='pitchers'?'on':''}" data-act="teamtab" data-id="pitchers">Pitchers</button>`:''}</div>`;
   if(PROGERR) h+=`<div class="card" style="border-color:var(--gold)"><b>One setup step left</b><div class="muted small" style="margin-top:4px">Run <b>supabase-programs.sql</b> in Supabase (SQL Editor → New query → paste → Run) to turn on profiles and programs.</div></div>`;
+  if(teamTab==='pitchers') return h+vPitchers();
   if(teamTab==='programs'){
     h+=`<p class="muted small">Write a program once, attach files or links, and pick which players get it. Players only see the programs assigned to them.</p><button class="btn gold full" data-act="progadd">+ New program</button>`;
     if(PROGS===null) return h+'<div class="empty">Loading…</div>';
@@ -683,7 +689,7 @@ function vTeam(){
   if(TEAMLIST===null) return h+'<div class="empty">Loading…</div>';
   const cs=TEAMLIST.filter(m=>m.role==='coach'), ps=TEAMLIST.filter(m=>m.role!=='coach');
   const nprog=e=>(PROGS||[]).filter(g=>(g.assigned||[]).includes(e)).length;
-  const row=m=>`<div class="row" data-act="memedit" data-id="${esc(m.email)}" style="padding:10px 14px;border-top:1px solid var(--line,#22314f);gap:8px;cursor:pointer"><div class="grow" style="min-width:0"><div style="word-break:break-all"><b>${esc(pName(m))}</b>${m.email===ACCT.email?' <span class="pill">You</span>':''}</div><div class="muted small" style="word-break:break-all">${[m.name?m.email:'',m.pos||'',teamName(m.team)].filter(Boolean).map(esc).join(' · ')}</div></div>${m.role!=='coach'&&nprog(m.email)?`<span class="pill">${nprog(m.email)} program${nprog(m.email)===1?'':'s'}</span>`:''}<span class="muted">›</span></div>`;
+  const row=m=>`<div class="row" data-act="memedit" data-id="${esc(m.email)}" style="padding:10px 14px;border-top:1px solid var(--line,#22314f);gap:8px;cursor:pointer"><div class="grow" style="min-width:0"><div style="word-break:break-all"><b>${esc(pName(m))}</b>${m.email===ACCT.email?' <span class="pill">You</span>':''}</div><div class="muted small" style="word-break:break-all">${[m.name?m.email:'',m.pos||'',teamName(m.team)].filter(Boolean).map(esc).join(' · ')}</div></div>${m.role!=='coach'?avBadge(m.email):''}${m.role!=='coach'&&nprog(m.email)?`<span class="pill">${nprog(m.email)} program${nprog(m.email)===1?'':'s'}</span>`:''}<span class="muted">›</span></div>`;
   h+=`<div class="vgh">Players (${ps.length})</div><div class="card" style="padding:0">${ps.map(row).join('')||'<div class="muted small" style="padding:12px">No players yet</div>'}</div>`;
   h+=`<div class="vgh">Coaches (${cs.length})</div><div class="card" style="padding:0">${cs.map(row).join('')||'<div class="muted small" style="padding:12px">None</div>'}</div>`;
   return h;
@@ -696,6 +702,7 @@ function memSheet(m){
   <div><label class="f" for="me-t">Team</label><select class="in" id="me-t"><option value="">—</option>${TEAMS.map(t=>`<option value="${t.id}" ${m.team===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div></div>
   ${m.email!==ACCT.email?`<div class="mt"><label class="f" for="me-r">Role</label><select class="in" id="me-r"><option value="player" ${m.role!=='coach'?'selected':''}>Player (view only)</option><option value="coach" ${m.role==='coach'?'selected':''}>Coach (can edit)</option></select></div>`:''}
   ${PROGS&&PROGS.length?`<div class="mt"><label class="f">Programs</label>${PROGS.map(g=>`<label class="row" style="gap:10px;padding:8px 0"><input type="checkbox" class="me-pg" value="${esc(g.id)}" ${mine.includes(g.id)?'checked':''} style="width:20px;height:20px"><span>${esc(g.name)}</span></label>`).join('')}</div>`:(PROGERR?'':`<p class="muted small mt">No programs yet. Make one under the Programs tab, then assign it here.</p>`)}
+  ${TM()&&m.role!=='coach'&&cdReady()?availSection(m.email):''}
   <div class="grid2 mt2"><button class="btn" data-act="close">Cancel</button><button class="btn gold" data-act="memsave" data-id="${esc(m.email)}">Save</button></div>
   ${m.email!==ACCT.email?`<button class="btn danger full mt" data-act="rmmember" data-id="${esc(m.email)}">Remove from team</button>`:''}`);
 }
@@ -878,6 +885,11 @@ const rDisp=r=>r.pos==="P"&&r.throws?r.throws+"HP":r.pos;
 const rYr=r=>r.year||String(new Date().getFullYear()+1);
 const rSq=r=>r.squad||TEAMS[0].id; /* each squad (Baseball, Softball…) has its own board; older recruits belong to the first squad */
 const rMine=()=>(RECR||[]).filter(r=>rSq(r)===S.team);
+const rHt=r=>{ const h=+r.ht||0; return h?Math.floor(h/12)+"'"+(h%12)+'"':''; };
+const rHW=r=>[rHt(r),r.wt?r.wt+' lbs':'',r.sixty?'60: '+(+r.sixty).toFixed(2):''].filter(Boolean).join(' · ');
+function rParseHW(t){ t=String(t||''); const m=t.match(/\b([4-7])\s*(?:['’′]|ft\.?|foot)\s*(\d{1,2})?\s*(?:["”″]|in\.?)?/i); const w=t.match(/\b(\d{3})\s*(?:lbs?|pounds)\b/i)||(m&&t.slice(m.index+m[0].length).match(/^\s*,?\s*(\d{3})\b/));
+  const ht=m?(+m[1])*12+(m[2]&&+m[2]<12?+m[2]:0):0, wt=w&&+w[1]>=90&&+w[1]<=350?+w[1]:0;
+  const sx=t.match(/\b([5-8]\.\d{1,2})\s*(?:runner|60|sixty|in the 60)/i)||t.match(/\b(?:60|sixty)\s*(?:yd|yard)?\s*(?:time)?\s*[:\-]?\s*([5-8]\.\d{1,2})\b/i); return {ht,wt,sixty:sx?+sx[1]:0}; }
 const rSets=r=>r.twoWay?[RHT,RPT]:(r.pos==="P"?[RPT]:[RHT]);
 const rAvg=r=>{const v=rSets(r).flat().map(([k])=>r.grades&&r.grades[k]).filter(Boolean);return v.length?v.reduce((a,b)=>a+b)/v.length:0};
 const rOvr=r=>{const a=rAvg(r);return a?Math.min(80,Math.max(20,Math.round(a/5)*5)):0};
@@ -899,7 +911,7 @@ function vRecruit(){
   const locs=[...new Set(ALL.map(rLoc).filter(Boolean))].sort();
   const q=rcQ.toLowerCase();
   let list=base.filter(r=>rInG(r)&&(!rcLoc||rLoc(r)===rcLoc)&&(r.interest||0)>=rcInt&&(!q||[r.name,r.hometown,r.hs,r.team,r.notes,r.pos].join(" ").toLowerCase().includes(q)));
-  const cmp={int:(a,b)=>(b.interest||0)-(a.interest||0)||a.name.localeCompare(b.name),pos:(a,b)=>RPOS.indexOf(rDisp(a))-RPOS.indexOf(rDisp(b))||a.name.localeCompare(b.name),loc:(a,b)=>(a.hometown||"").localeCompare(b.hometown||""),name:(a,b)=>a.name.localeCompare(b.name),ovr:(a,b)=>rOvr(b)-rOvr(a)||rAvg(b)-rAvg(a)||(b.pot||0)-(a.pot||0)||a.name.localeCompare(b.name),pot:(a,b)=>(b.pot||0)-(a.pot||0)||rAvg(b)-rAvg(a)||a.name.localeCompare(b.name)};
+  const cmp={int:(a,b)=>(b.interest||0)-(a.interest||0)||a.name.localeCompare(b.name),pos:(a,b)=>RPOS.indexOf(rDisp(a))-RPOS.indexOf(rDisp(b))||a.name.localeCompare(b.name),loc:(a,b)=>(a.hometown||"").localeCompare(b.hometown||""),name:(a,b)=>a.name.localeCompare(b.name),ovr:(a,b)=>rOvr(b)-rOvr(a)||rAvg(b)-rAvg(a)||(b.pot||0)-(a.pot||0)||a.name.localeCompare(b.name),pot:(a,b)=>(b.pot||0)-(a.pot||0)||rAvg(b)-rAvg(a)||a.name.localeCompare(b.name),sixty:(a,b)=>(+a.sixty||99)-(+b.sixty||99)||a.name.localeCompare(b.name),ht:(a,b)=>(+b.ht||0)-(+a.ht||0)||(+b.wt||0)-(+a.wt||0)||a.name.localeCompare(b.name),wt:(a,b)=>(+b.wt||0)-(+a.wt||0)||(+b.ht||0)-(+a.ht||0)||a.name.localeCompare(b.name)};
   list.sort(cmp[rcSort]||cmp.int); rcShown=list.map(r=>r.id);
   const on=c=>c?'on':'';
   const g=RG.find(x=>x[0]===rcGrp);
@@ -911,13 +923,13 @@ function vRecruit(){
   <input class="in" id="rc-q" type="search" placeholder="Search name, hometown, notes" value="${esc(rcQ)}">
   <div class="grid2 mt" style="grid-template-columns:1fr 1fr 1fr"><select class="in" id="rc-loc"><option value="">All locations</option>${locs.map(l=>`<option ${l===rcLoc?'selected':''}>${esc(l)}</option>`).join("")}</select>
     <select class="in" id="rc-int">${[[0,'Any interest'],[5,'★★★★★'],[4,'4+ stars'],[3,'3+ stars'],[2,'2+ stars']].map(([v,l])=>`<option value="${v}" ${rcInt==v?'selected':''}>${l}</option>`).join("")}</select>
-    <select class="in" id="rc-sort">${[['int','Interest'],['pos','Position'],['loc','Hometown'],['name','Name'],['ovr','Overall'],['pot','Potential']].map(([v,l])=>`<option value="${v}" ${rcSort===v?'selected':''}>Sort: ${l}</option>`).join("")}</select></div>
+    <select class="in" id="rc-sort">${[['int','Interest'],['pos','Position'],['loc','Hometown'],['name','Name'],['ovr','Overall'],['pot','Potential'],['sixty','60 time'],['ht','Height'],['wt','Weight']].map(([v,l])=>`<option value="${v}" ${rcSort===v?'selected':''}>Sort: ${l}</option>`).join("")}</select></div>
   <button class="btn gold full mt" data-act="rcadd">+ Add recruit</button><div class="mt">`;
   h+=list.length?list.map(r=>{ const n=r.interest||0,o=rOvr(r); const gl=rSets(r).flat().filter(([k])=>r.grades&&r.grades[k]).map(([k,l])=>l+' '+r.grades[k]);
     return `<div class="card" data-act="rcview" data-id="${esc(r.id)}" style="cursor:pointer;border-left:4px solid var(--gold)">
       <div class="row"><b class="grow" style="font-size:16px">${esc(r.name)}${r.committed?' <span class="pill" style="background:var(--gold);color:#111a33">✓ Committed</span>':''}</b><span class="pill" style="background:var(--blue);color:#fff">${esc(rDisp(r))}</span></div>
       <div class="row small"><span class="grow muted">${esc(r.hometown||'No hometown')}</span>${rStars(n)}</div>
-      ${r.hs||r.team?`<div class="muted small">${esc([r.hs,r.team].filter(Boolean).join(' · '))}</div>`:''}
+      ${r.hs||r.team||rHW(r)?`<div class="muted small">${esc([rHW(r),r.hs,r.team].filter(Boolean).join(' · '))}</div>`:''}
       ${rLinkHTML(r)}
       ${o||r.pot?`<div class="row small" style="gap:6px;margin-top:6px">${o?`<span class="pill">OVR <b>${o}</b></span>`:''}${r.pot?`<span class="pill">POT <b>${r.pot}</b></span>`:''}</div>`:''}
       ${gl.length?`<div class="muted small" style="margin-top:4px">${gl.join(' · ')}</div>`:''}
@@ -928,7 +940,7 @@ function vRecruit(){
 function rcViewSheet(i){
   const r=RECR.find(x=>x.id===rcShown[i]); if(!r) return; const n=r.interest||0, o=rOvr(r);
   const gs=rSets(r).flat().filter(([k])=>r.grades&&r.grades[k]).map(([k,l])=>`<div class="card" style="text-align:center;padding:8px 2px;margin:0"><b style="font-size:20px;display:block">${r.grades[k]}</b><span class="muted small">${l}</span></div>`).join("");
-  const rows=[["Hometown",r.hometown],["High school",r.hs],["Team",r.team],["Class",rYr(r)]].filter(x=>x[1]).map(([a,b])=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="muted grow">${a}</span><b>${esc(b)}</b></div>`).join("");
+  const rows=[["Height",rHt(r)],["Weight",r.wt?r.wt+' lbs':''],["60 time",r.sixty?(+r.sixty).toFixed(2)+' sec':''],["Hometown",r.hometown],["High school",r.hs],["Team",r.team],["Class",rYr(r)]].filter(x=>x[1]).map(([a,b])=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="muted grow">${a}</span><b>${esc(b)}</b></div>`).join("");
   sheet(`<div class="row" style="gap:6px"><button class="btn sm" data-act="rcview" data-id="${esc(rcShown[i-1]||'')}" ${i===0?'disabled':''} aria-label="Previous">‹</button><span class="muted small">${i+1} of ${rcShown.length}</span><button class="btn sm" data-act="rcview" data-id="${esc(rcShown[i+1]||'')}" ${i===rcShown.length-1?'disabled':''} aria-label="Next">›</button><div class="grow"></div><button class="btn sm" data-act="rcedit" data-id="${esc(r.id)}" aria-label="Edit">✎ Edit</button><button class="btn sm" data-act="close" aria-label="Close">✕</button></div>
     <h3 style="font-size:22px;margin:12px 0 4px">${esc(r.name)}</h3>
     <div class="row" style="gap:8px;margin-bottom:8px"><span class="pill" style="background:var(--blue);color:#fff">${esc(rDisp(r))}</span>${r.committed?'<span class="pill" style="background:var(--gold);color:#111a33">✓ Committed</span>':''}${rStars(n)}</div>
@@ -946,6 +958,10 @@ function rcEditSheet(){
     <div class="grid2 mt"><div><label class="f" for="rc-y">Grad year</label><select class="in" id="rc-y">${yrs.map(y=>`<option ${rYr(d)===y?'selected':''}>${y}</option>`).join("")}</select></div>
       <div><label class="f" for="rc-p">Position</label><select class="in" id="rc-p">${RPOS.map(p=>`<option ${d._pos===p?'selected':''}>${p}</option>`).join("")}</select></div></div>
     <label class="row mt" style="gap:8px"><input type="checkbox" id="rc-cm" ${d.committed?'checked':''} style="width:20px;height:20px"><span>Committed</span></label>
+    <div class="grid2 mt" style="grid-template-columns:1fr 1fr 1.2fr"><div><label class="f" for="rc-ft">Height (ft)</label><select class="in" id="rc-ft"><option value="">–</option>${[4,5,6,7].map(v=>`<option ${d.ht&&Math.floor(d.ht/12)===v?'selected':''}>${v}</option>`).join('')}</select></div>
+      <div><label class="f" for="rc-in">(in)</label><select class="in" id="rc-in">${[0,1,2,3,4,5,6,7,8,9,10,11].map(v=>`<option ${d.ht&&d.ht%12===v?'selected':''}>${v}</option>`).join('')}</select></div>
+      <div><label class="f" for="rc-wt">Weight (lbs)</label><input class="in" id="rc-wt" type="number" inputmode="numeric" min="80" max="400" value="${d.wt||''}" placeholder="185"></div></div>
+    <label class="f mt" for="rc-60" style="display:block">60-yard time (seconds)</label><input class="in" id="rc-60" type="number" inputmode="decimal" step="0.01" min="5" max="9" value="${d.sixty||''}" placeholder="6.85">
     <label class="f mt" for="rc-h" style="display:block">Hometown (City, ST)</label><input class="in" id="rc-h" value="${esc(d.hometown||'')}" placeholder="Buffalo, NY">
     <div class="grid2 mt"><div><label class="f" for="rc-hs">High school</label><input class="in" id="rc-hs" value="${esc(d.hs||'')}"></div><div><label class="f" for="rc-tm">Travel / summer team</label><input class="in" id="rc-tm" value="${esc(d.team||'')}"></div></div>
     <label class="f mt" for="rc-lk" style="display:block">Profile links (one per line)</label><textarea class="in" id="rc-lk" rows="2" placeholder="https://x.com/...">${esc(d.links||'')}</textarea>
@@ -960,6 +976,7 @@ function rcEditSheet(){
 }
 function syncRC(){ const g=id=>document.getElementById(id); if(!rcDraft||!g('rc-n')) return; const d=rcDraft;
   d.name=g('rc-n').value; d.year=g('rc-y').value; d._pos=g('rc-p').value; d.committed=g('rc-cm').checked; d.hometown=g('rc-h').value.trim(); d.hs=g('rc-hs').value.trim(); d.team=g('rc-tm').value.trim(); d.links=g('rc-lk').value.trim();
+  d.ht=g('rc-ft').value?(+g('rc-ft').value)*12+(+g('rc-in').value||0):0; d.wt=Math.round(+g('rc-wt').value)||0; d.sixty=Math.round((+g('rc-60').value||0)*100)/100||0;
   d.pot=+g('rc-pot').value||0; d.twoWay=g('rc-tw').checked; d.notes=g('rc-t').value; document.querySelectorAll('.rc-g').forEach(s=>{ if(s.value) d.grades[s.dataset.g]=+s.value; else delete d.grades[s.dataset.g]; }); }
 
 /* ===== AI assistant chat ===== */
@@ -970,7 +987,7 @@ function aiSave(){ try{ localStorage.setItem(aiKey(),JSON.stringify(AICHAT.slice
 function mdLite(t){ const lines=esc(t||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').split('\n'); let h='',ul=false;
   lines.forEach(l=>{ const m=l.match(/^\s*[-•*]\s+(.*)/); if(m){ if(!ul){h+='<ul style="margin:4px 0 4px 18px;padding:0">';ul=true;} h+='<li>'+m[1]+'</li>'; } else { if(ul){h+='</ul>';ul=false;} h+=(l.trim()?'<div>'+l+'</div>':'<div style="height:6px"></div>'); } });
   return h+(ul?'</ul>':''); }
-const OPLABEL={upsert_practice:'Practice',attach_file:'Attach file',delete_practice:'Delete practice',set_practice:'Practices',cancel:'Cancel',restore:'Bring back',add_block:'Add block',remove_block:'Remove block',set_field:'Update',quote:'Quote',gear_rule:'Gear',coach_rule:'Coach',schedule:'Weekly schedule',fill:'Fill calendar',
+const OPLABEL={upsert_practice:'Practice',attach_file:'Attach file',upsert_event:'Game/event',delete_event:'Delete event',delete_practice:'Delete practice',set_practice:'Practices',cancel:'Cancel',restore:'Bring back',add_block:'Add block',remove_block:'Remove block',set_field:'Update',quote:'Quote',gear_rule:'Gear',coach_rule:'Coach',schedule:'Weekly schedule',fill:'Fill calendar',
   upsert_template:'Template',delete_template:'Delete template',upsert_drill:'Drill',delete_drill:'Delete drill',upsert_video:'Video',delete_video:'Delete video',upsert_program:'Program',delete_program:'Delete program',upsert_recruit:'Recruit',delete_recruit:'Delete recruit'};
 function sqName(t){ return t==='both'?'Both':teamName(t)||t; }
 function blocksLine(bs){ return (bs||[]).map(b=>`${b.name} ${b.min||30}m`).join(' → '); }
@@ -981,6 +998,8 @@ function describeOp(c){
       const st=c.start||(old&&old.start); let s=`${old?'Change':'Add'} ${sqName(t)} practice ${d?dateStr(d):''}${st?' at '+fmt(toM(st)):''}: ${blocksLine(c.blocks)||'(no blocks)'}`;
       (c.groups||[]).forEach(g=>{ s+=` · ${g.name} ${fmt(toM(g.start))}: ${blocksLine(g.blocks)}`; }); return s; }
     case 'delete_practice': { const p=S.plans.find(x=>x.id===c.id); return p?`Delete ${sqName(p.team)} practice ${dateStr(p.date)}`:'Delete a practice'; }
+    case 'upsert_event': return `${c.id&&(S.events||[]).some(e=>e.id===c.id)?'Update':'Add'} ${(EVK[c.kind]||EVK.event).l.toLowerCase()}: ${c.title||''} ${c.date?dateStr(c.date):''}${c.time?' '+fmt(toM(c.time)):''}${c.depart?' · bus '+fmt(toM(c.depart)):''}`;
+    case 'delete_event': { const e=(S.events||[]).find(x=>x.id===c.id); return 'Delete '+(e?e.title||'event':'event'); }
     case 'attach_file': return `Attach “${c.name||c.title||'file'}” to ${c.block?'“'+c.block+'” blocks':'every block'} in ${c.id?'that practice':sqName(c.team||'both')+' practices '+(c.from?dateStr(c.from):'')+(c.to&&c.to!==c.from?' – '+dateStr(c.to):'')}`;
     case 'upsert_template': return `${c.id&&S.templates.some(t=>t.id===c.id)?'Update':'New'} template “${c.name||''}”: ${blocksLine(c.blocks)}`;
     case 'delete_template': { const t=S.templates.find(x=>x.id===c.id); return `Delete template “${t?t.name:c.id}”`; }
@@ -1012,6 +1031,10 @@ function runOp(c){
         else if(Array.isArray(c.blocks)&&!p) q.groups=[];
         n++; }); return n; }
     case 'delete_practice': { const b=S.plans.length; S.plans=S.plans.filter(p=>p.id!==c.id); return b-S.plans.length; }
+    case 'upsert_event': { S.events=S.events||[]; let e=c.id&&S.events.find(x=>x.id===c.id); if(!e){ e={id:uid(),kind:'game',team:'both',date:'',time:'',title:'',location:'',home:'',depart:'',notes:''}; S.events.push(e); }
+      if(EVK[c.kind]) e.kind=c.kind; if(okD(c.date)) e.date=okD(c.date); ['title','location','notes','home'].forEach(k=>{ if(typeof c[k]==='string') e[k]=c[k]; }); if(c.time!==undefined) e.time=okT(c.time)||''; if(c.depart!==undefined) e.depart=okT(c.depart)||'';
+      if(c.team) e.team=c.team==='both'||TEAMIDS().includes(c.team)?c.team:e.team; if(!e.date){ S.events=S.events.filter(x=>x!==e); return 0; } return 1; }
+    case 'delete_event': { const b=(S.events||[]).length; S.events=(S.events||[]).filter(e=>e.id!==c.id); return b-S.events.length; }
     case 'attach_file': { const fl=aiFiles([{name:c.name||c.title,url:c.url,kind:c.kind}])[0]; if(!fl) return 0; const want=String(c.block||'').toLowerCase(); let n=0;
       const ps=c.id?S.plans.filter(p=>p.id===c.id):S.plans.filter(p=>teamsOf(c.team&&(c.team==='both'||TEAMIDS().includes(c.team))?c.team:'both').includes(p.team)&&p.date>=(okD(c.from)||todayISO())&&p.date<=(okD(c.to)||okD(c.from)||'9999')&&(!c.dows||!c.dows.length||c.dows.includes(dowOf(p.date))));
       ps.forEach(p=>[...p.blocks,...(p.groups||[]).flatMap(g=>g.blocks)].forEach(b=>{ if(want&&!(b.name||'').toLowerCase().includes(want)) return; b.files=b.files||[]; if(!b.files.some(x=>x.u===fl.u)){ b.files.push({...fl}); n++; } })); return n; }
@@ -1104,9 +1127,151 @@ async function aiSend(text){
   const me=(TEAMLIST||[]).find(x=>ACCT&&x.email===ACCT.email);
   const ctx={today:todayISO(),today_day:DAYNAME(dowOf(todayISO())),team_name:TM()?TM().name:'',squads:TEAMS,current_squad:S.team,coach:me?me.name:ACCT&&ACCT.email,categories:Object.fromEntries(Object.entries(CATS).map(([k,c])=>[k,c.label])),drill_libraries:Object.fromEntries(Object.entries(LIBS).map(([k,l])=>[k,l.label]))};
   try{ const r=await window.PP_aiChat(msgs,ctx); AICHAT.push({role:'assistant',text:r.reply||'',changes:Array.isArray(r.changes)?r.changes.filter(c=>c&&c.op):[]}); }
-  catch(e){ AICHAT.push({role:'assistant',error:true,text:e.message==='ai-off'?'The AI isn’t connected yet. Finish the AI setup in Supabase (the pp-ai function and your ANTHROPIC_API_KEY).':e.message==='ai-old'?'The pp-ai code in Supabase is the old version. Paste in the new pp-ai code and deploy it.':e.message==='not-coach'?'Only coaches can use the AI.':'I couldn’t answer just now. Try again in a minute.'}); }
+  catch(e){ AICHAT.push({role:'assistant',error:true,text:e.message==='ai-off'?'The AI isn’t connected yet. Finish the AI setup in Supabase (the pp-ai function and your ANTHROPIC_API_KEY).':e.message==='ai-old'?'The pp-ai code in Supabase is the old version. Paste in the new pp-ai code and deploy it.':e.message==='not-coach'?'Only coaches can use the AI.':e.message==='ai-demo'?'The AI works in the real app (your GitHub link), not in this demo copy.':'I couldn’t answer just now. Try again in a minute.'}); }
   AIWAIT=false; aiSave(); if(view==='ai'){ render(); window.scrollTo(0,document.body.scrollHeight); }
 }
+
+/* ===== Live practice mode ===== */
+let LIVE=null, LIVETICK=null, WAKE=null, LIVEAC=null;
+function liveCum(i){ let s=0; for(let k=0;k<i;k++) s+=LIVE.durs[k]; return s; }
+function planStartAbs(p){ const [y,m,d]=p.date.split('-').map(Number); const t=toM(p.start); return new Date(y,m-1,d,Math.floor(t/60),t%60,0,0).getTime(); }
+function liveState(){ const p=S.plans.find(x=>x.id===LIVE.id); if(!p) return null; const now=LIVE.pausedAt||Date.now(), el=now-LIVE.t0, tot=liveCum(LIVE.durs.length);
+  let idx=-1, left=0; if(el<0){ idx=-1; left=-el; } else if(el>=tot){ idx=LIVE.durs.length; } else { let c=0; for(let k=0;k<LIVE.durs.length;k++){ if(el<c+LIVE.durs[k]){ idx=k; left=c+LIVE.durs[k]-el; break; } c+=LIVE.durs[k]; } }
+  return {p,now,el,idx,left,tot}; }
+const mmss=ms=>{ ms=Math.max(0,Math.round(ms/1000)); const h=Math.floor(ms/3600), m=Math.floor(ms%3600/60), s=ms%60; return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s).padStart(2,'0'); };
+function liveBeep(){ if(!LIVE||!LIVE.horn) return; try{ LIVEAC=LIVEAC||new (window.AudioContext||window.webkitAudioContext)(); const ac=LIVEAC; [0,0.35].forEach(dt=>{ const o=ac.createOscillator(), g=ac.createGain(); o.type='square'; o.frequency.value=880; g.gain.setValueAtTime(0.0001,ac.currentTime+dt); g.gain.exponentialRampToValueAtTime(0.3,ac.currentTime+dt+0.02); g.gain.exponentialRampToValueAtTime(0.0001,ac.currentTime+dt+0.3); o.connect(g); g.connect(ac.destination); o.start(ac.currentTime+dt); o.stop(ac.currentTime+dt+0.32); }); }catch(e){} try{ navigator.vibrate&&navigator.vibrate([300,150,300]); }catch(e){} }
+function liveGo(id,mode){ const p=S.plans.find(x=>x.id===id); if(!p||!p.blocks.length&&!(p.groups||[]).some(g=>g.blocks.length)){ toast('Add some blocks first'); return; }
+  const blocks=p.blocks.length?p.blocks:[]; LIVE={id,t0:mode==='clock'?planStartAbs(p):Date.now(),durs:blocks.map(b=>Math.max(1,+b.min)*60000),pausedAt:null,horn:true,lastIdx:null,mode};
+  try{ LIVEAC=LIVEAC||new (window.AudioContext||window.webkitAudioContext)(); LIVEAC.resume&&LIVEAC.resume(); }catch(e){}
+  try{ if(navigator.wakeLock) navigator.wakeLock.request('screen').then(w=>WAKE=w).catch(()=>{}); }catch(e){}
+  closeSheet&&closeSheet(); view='live'; render(); window.scrollTo(0,0);
+  clearInterval(LIVETICK); LIVETICK=setInterval(liveTick,500); }
+function liveExit(){ clearInterval(LIVETICK); LIVETICK=null; try{ WAKE&&WAKE.release(); }catch(e){} WAKE=null; const id=LIVE&&LIVE.id; LIVE=null; editingId=id; view=RO?'card':'edit'; render(); }
+function liveTick(){ if(view!=='live'||!LIVE){ clearInterval(LIVETICK); LIVETICK=null; return; } const st=liveState(); if(!st) return;
+  if(LIVE.lastIdx!==null&&st.idx!==LIVE.lastIdx&&st.idx>0) liveBeep();
+  if(st.idx!==LIVE.lastIdx){ LIVE.lastIdx=st.idx; render(); return; }
+  const g=id=>document.getElementById(id);
+  if(g('lv-cd')) g('lv-cd').textContent=mmss(st.left);
+  if(g('lv-clock')) g('lv-clock').textContent=new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+  if(g('lv-bar')&&st.idx>=0&&st.idx<LIVE.durs.length) g('lv-bar').style.width=Math.min(100,100*(1-st.left/LIVE.durs[st.idx]))+'%';
+  if(g('lv-lanes')) g('lv-lanes').innerHTML=liveLanes(st);
+  if(g('lv-cd')) g('lv-cd').style.color=st.idx>=0&&st.left<60000?'#ff6b6b':''; }
+function liveLanes(st){ const p=st.p, shift=LIVE.t0-(LIVE.mode==='clock'?LIVE.t0:planStartAbs(p)), now=st.now; let h='';
+  (p.groups||[]).filter(g=>g.blocks.length).forEach(g=>{ const base=planStartAbs({date:p.date,start:g.start})+(LIVE.mode==='clock'?0:(LIVE.t0-planStartAbs(p))); let c=base, cur=null, left=0, nxt=null;
+    for(let i=0;i<g.blocks.length;i++){ const d=Math.max(1,+g.blocks[i].min)*60000; if(now<c){ if(!cur&&!nxt) nxt={b:g.blocks[i],in:c-now}; break; } if(now<c+d){ cur=g.blocks[i]; left=c+d-now; nxt=g.blocks[i+1]?{b:g.blocks[i+1]}:null; break; } c+=d; }
+    h+=`<div class="row" style="gap:8px;padding:8px 0;border-top:1px solid var(--line)"><b style="min-width:90px">${esc(g.name)}</b><span class="grow small">${cur?`${esc(cur.name)} · <b>${mmss(left)}</b> left${nxt?` · next ${esc(nxt.b.name)}`:''}`:nxt&&nxt.in?`Starts in ${mmss(nxt.in)} · ${esc(nxt.b.name)}`:'Done'}</span></div>`; });
+  return h; }
+function vLive(){ if(!LIVE) return '<div class="empty">No live practice.</div>'; const st=liveState(); if(!st) return '<div class="empty">That practice is gone.</div>';
+  const p=st.p, B=p.blocks, i=st.idx, cur=B[i], nx=B[i+1];
+  const endAt=new Date(LIVE.t0+st.tot), clock=new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+  let h=`<div class="row mt" style="gap:6px"><button class="btn sm" data-act="liveexit">✕ End</button><div class="grow"></div><span id="lv-clock" class="muted">${clock}</span><button class="btn sm" data-act="livehorn">${LIVE.horn?'🔔 On':'🔕 Off'}</button></div>
+  <div class="small muted mt">${esc(teamName(p.team))} · ${dateStr(p.date)}${p.focus?' · '+esc(p.focus):''}</div>`;
+  if(!B.length) h+=`<div class="card" style="text-align:center;padding:22px 14px"><div class="muted">No team blocks — groups below</div></div>`;
+  else if(i<0) h+=`<div class="card" style="text-align:center;padding:26px 14px"><div class="muted small">Practice starts in</div><div id="lv-cd" style="font-size:64px;font-weight:800;line-height:1.1">${mmss(st.left)}</div><div class="small">First up: <b>${esc(B[0].name)}</b> (${B[0].min} min)</div><button class="btn gold mt" data-act="livenow">Start now instead</button></div>`;
+  else if(i>=B.length) h+=`<div class="card" style="text-align:center;padding:26px 14px"><div style="font-size:30px;font-weight:800">Practice done ✓</div><div class="muted small">Ended ${endAt.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</div></div>`;
+  else { const c=CATS[cur.cat]||CATS.other;
+    h+=`<div class="card" style="text-align:center;padding:18px 14px;border-color:${c.color}"><div class="small" style="color:${c.color};font-weight:700;text-transform:uppercase;letter-spacing:.06em">Now · ${i+1} of ${B.length}</div>
+      <div style="font-size:28px;font-weight:800;margin:6px 0 2px">${esc(cur.name)}</div>${cur.coach?`<div class="muted small">${esc(cur.coach)}</div>`:''}
+      <div id="lv-cd" style="font-size:72px;font-weight:800;line-height:1.05;margin-top:6px;font-variant-numeric:tabular-nums">${mmss(st.left)}</div>
+      <div style="height:8px;background:rgba(128,128,128,.25);border-radius:6px;overflow:hidden;margin:10px 0 4px"><div id="lv-bar" style="height:100%;width:${Math.min(100,100*(1-st.left/LIVE.durs[i]))}%;background:${c.color}"></div></div>
+      ${(cur.stations||[]).length?`<div class="mt" style="text-align:left">${cur.stations.map(s=>`<div class="row small" style="gap:8px;padding:4px 0"><b style="min-width:60px">${esc(s.group||'')}</b><span class="grow">${esc(s.drill||'')}</span><span class="muted">${esc(s.coach||'')}</span></div>`).join('')}</div>`:''}
+      <div style="text-align:left">${focusHTML(cur)}</div></div>
+    <div class="grid2"><button class="btn" data-act="liveprev" ${i===0?'disabled':''}>◀ Back</button><button class="btn" data-act="livenext">Next ▶</button></div>
+    <div class="grid2 mt"><button class="btn" data-act="livepause">${LIVE.pausedAt?'▶ Resume':'⏸ Pause'}</button><button class="btn" data-act="liveplus">+1 min</button></div>
+    ${nx?`<div class="card mt"><div class="small muted">Up next</div><div class="row"><b class="grow">${esc(nx.name)}</b><span class="muted">${nx.min} min</span></div></div>`:''}`; }
+  const lanes=liveLanes(st); if(lanes) h+=`<div class="card mt"><div class="small muted">Groups</div><div id="lv-lanes">${lanes}</div></div>`;
+  h+=`<div class="card mt" style="padding:6px 12px">${B.map((b,k)=>`<div class="row small" style="gap:8px;padding:6px 0;${k<i?'opacity:.45;text-decoration:line-through':k===i?'font-weight:700':''}"><span style="width:58px" class="muted">${new Date(LIVE.t0+liveCum(k)).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</span><span class="grow">${esc(b.name)}</span><span class="muted">${Math.round(LIVE.durs[k]/60000)}m</span></div>`).join('')}
+    <div class="small muted" style="padding:6px 0">Ends about ${endAt.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</div></div>`;
+  return h; }
+function liveAsk(id){ const p=S.plans.find(x=>x.id===id); if(!p) return; const today=p.date===todayISO();
+  if(!today) return liveGo(id,'now');
+  sheet(`<h3>▶ Live practice</h3><p class="muted small">Big timer for the field. It beeps when each block ends and keeps the screen on.</p>
+    <button class="btn gold full mt" data-act="livego" data-id="${p.id}|clock">Follow the clock (starts ${fmt(toM(p.start))})</button>
+    <button class="btn full mt" data-act="livego" data-id="${p.id}|now">Start now</button>
+    <button class="btn full mt" data-act="close">Cancel</button>`); }
+
+/* ===== Coach-only data: attendance, availability, pitch counts (stored in its own coach-only table) ===== */
+let CD=null; /* {att:{planId:{email:status}}, avail:{email:{status,note,until}}, throws:{id:{...}}, rest:[...]} */
+const AV={ok:{l:'Available',c:'#3ecf8e',i:'🟢'},limited:{l:'Limited',c:'#f2b705',i:'🟡'},out:{l:'Out',c:'#ef5350',i:'🔴'}};
+const ATT=[['present','P','#3ecf8e'],['late','L','#f2b705'],['absent','A','#ef5350'],['excused','E','#8fa3c7']];
+const REST_DEFAULT=[[20,0],[35,1],[50,2],[65,3],[999,4]];
+function cdReady(){ if(CD===null&&window.PP_loadCD) window.PP_loadCD(); return !!CD; }
+function avOf(email){ const a=CD&&CD.avail&&CD.avail[email]; if(!a||!a.status||a.status==='ok') return null; if(a.until&&a.until<todayISO()) return null; return a; }
+function avBadge(email){ const a=avOf(email); return a?`<span class="pill" style="background:${AV[a.status].c};color:#111a33" title="${esc(a.note||'')}">${AV[a.status].l}${a.until?' · until '+parseD(a.until).toLocaleDateString(undefined,{month:'short',day:'numeric'}):''}</span>`:''; }
+function squadPlayers(team){ return (TEAMLIST||[]).filter(m=>m.role!=='coach'&&(!m.team||m.team===team||!TEAMS.some(t=>t.id===m.team))).sort((a,b)=>pName(a).localeCompare(pName(b))); }
+function attCount(pid){ const a=CD&&CD.att&&CD.att[pid]||{}; const v=Object.values(a); return {here:v.filter(x=>x==='present'||x==='late').length,marked:v.length}; }
+function attSeason(email){ if(!CD) return null; const t0=todayISO(); let here=0,tot=0; Object.entries(CD.att||{}).forEach(([pid,m])=>{ const p=S.plans.find(x=>x.id===pid); if(!p||p.date>t0||!(email in m)) return; tot++; if(m[email]==='present'||m[email]==='late') here++; }); return tot?{here,tot,pct:Math.round(100*here/tot)}:null; }
+function attSheet(pid){
+  const p=S.plans.find(x=>x.id===pid); if(!p) return; if(!cdReady()){ toast('Loading…'); setTimeout(()=>CD&&attSheet(pid),900); return; }
+  const m=(CD.att[pid]=CD.att[pid]||{}), ps=squadPlayers(p.team);
+  sheet(`<h3>Attendance</h3><p class="muted small" style="margin-top:-6px">${esc(teamName(p.team))} · ${dateStr(p.date)} · <span id="att-sum">${attCount(pid).here} here</span></p>
+    ${ps.length?`<button class="btn sm full" data-act="attall" data-id="${pid}">Mark everyone present</button>`:'<p class="muted small">No players on the roster yet. Players appear here after they join with your team code.</p>'}
+    <div class="mt">${ps.map(pl=>`<div class="row" style="gap:6px;padding:8px 0;border-top:1px solid var(--line)"><div class="grow" style="min-width:0"><div>${esc(pName(pl))} ${avBadge(pl.email)}</div>${pl.pos?`<div class="muted small">${esc(pl.pos)}</div>`:''}</div>
+      ${ATT.map(([k,l,c])=>`<button class="btn sm" data-act="attset" data-id="${pid}|${esc(pl.email)}|${k}" aria-label="${k}" style="min-width:36px;${m[pl.email]===k?`background:${c};color:#111a33;border-color:${c}`:''}">${l}</button>`).join('')}</div>`).join('')}</div>
+    <p class="muted small mt">P present · L late · A absent · E excused. Only coaches see this.</p><button class="btn full mt" data-act="close">Done</button>`);
+}
+function availSection(email){ const a=(CD&&CD.avail&&CD.avail[email])||{status:'ok'};
+  return `<div class="mt"><label class="f">Availability (coaches only)</label><div class="row" style="gap:6px">${Object.entries(AV).map(([k,v])=>`<button type="button" class="btn sm grow av-b" data-k="${k}" style="${(a.status||'ok')===k?`background:${v.c};color:#111a33;border-color:${v.c}`:''}" data-act="avpick" data-id="${k}">${v.l}</button>`).join('')}</div>
+    <input type="hidden" id="av-s" value="${esc(a.status||'ok')}"><div class="grid2 mt"><input class="in" id="av-n" placeholder="Note (e.g. sore elbow)" value="${esc(a.note||'')}"><input class="in" type="date" id="av-u" value="${esc(a.until||'')}" title="Until"></div>
+    ${(()=>{ const s=attSeason(email); return s?`<p class="muted small mt">Attendance: ${s.here} of ${s.tot} practices (${s.pct}%)</p>`:''; })()}</div>`; }
+/* pitch counts */
+function restDays(n){ const g=(CD&&CD.rest&&CD.rest.length?CD.rest:REST_DEFAULT); for(const [max,d] of g) if(n<=max) return d; return 4; }
+function throwsOf(email){ return Object.values((CD&&CD.throws)||{}).filter(t=>t.email===email).sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0)); }
+function pitchStatus(email){ const L=throwsOf(email).filter(t=>t.type!=='Long toss'&&t.type!=='Flat ground'); const t0=todayISO();
+  const wk=throwsOf(email).filter(t=>t.date>addDays(t0,-7)&&t.date<=t0).reduce((s,t)=>s+(+t.pitches||0),0);
+  if(!L.length) return {ready:true,label:'Ready',wk,last:null};
+  const last=L[0], dayTotal=L.filter(t=>t.date===last.date).reduce((s,t)=>s+(+t.pitches||0),0), r=restDays(dayTotal), avail=addDays(last.date,r+1);
+  return {ready:avail<=t0,label:avail<=t0?'Ready':'Rest — available '+parseD(avail).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}),wk,last,dayTotal}; }
+function isPitcher(m){ return /(^|\W)(P|RHP|LHP|pitch)/i.test(m.pos||''); }
+function vPitchers(){
+  if(!cdReady()) return '<div class="empty">Loading…</div>';
+  const all=(TEAMLIST||[]).filter(m=>m.role!=='coach'), list=(window._allArms?all:all.filter(isPitcher)).sort((a,b)=>pName(a).localeCompare(pName(b)));
+  let h=`<p class="muted small">Log bullpens, games and live BP. Pitchers who need rest are flagged using your rest guide. Only coaches see this.</p>
+    <div class="row" style="gap:6px"><label class="row small grow" style="gap:6px"><input type="checkbox" id="pc-all" ${window._allArms?'checked':''} style="width:18px;height:18px"> Show all players</label><button class="btn sm" data-act="restguide">Rest guide</button></div>`;
+  if(!list.length) h+=`<div class="empty">${all.length?'No pitchers yet. Set a player’s position to P, RHP or LHP, or tick “Show all players.”':'No players on the roster yet.'}</div>`;
+  h+=list.map(m=>{ const st=pitchStatus(m.email); return `<div class="card" data-act="pcopen" data-id="${esc(m.email)}" style="cursor:pointer"><div class="row"><b class="grow">${esc(pName(m))}${m.pos?` <span class="muted small">${esc(m.pos)}</span>`:''}</b><span class="pill" style="background:${st.ready?'#3ecf8e':'#ef5350'};color:#111a33">${st.ready?'Ready':'Rest'}</span></div>
+    <div class="muted small" style="margin-top:4px">${st.last?`Last: ${parseD(st.last.date).toLocaleDateString(undefined,{month:'short',day:'numeric'})} · ${st.dayTotal} pitches (${esc(st.last.type)})`:'No outings logged'} · 7 days: ${st.wk}</div>
+    ${!st.ready?`<div class="small" style="color:#ff8a80;margin-top:2px">${st.label}</div>`:''}${avBadge(m.email)?`<div style="margin-top:4px">${avBadge(m.email)}</div>`:''}</div>`; }).join('');
+  return h; }
+function pcSheet(email){ const m=(TEAMLIST||[]).find(x=>x.email===email)||{email}; const st=pitchStatus(email), L=throwsOf(email);
+  sheet(`<h3>${esc(pName(m))}</h3><p class="small" style="margin-top:-6px;color:${st.ready?'#3ecf8e':'#ff8a80'}">${esc(st.label)} · ${st.wk} pitches in the last 7 days</p>
+    <div class="card"><b class="small">Log an outing</b>
+      <div class="grid2 mt"><input class="in" type="date" id="pc-d" value="${todayISO()}"><select class="in" id="pc-t">${['Bullpen','Game','Live BP','Flat ground','Long toss'].map(x=>`<option>${x}</option>`).join('')}</select></div>
+      <div class="grid2 mt"><input class="in" type="number" inputmode="numeric" id="pc-n" placeholder="Pitches" min="0" max="200"><input class="in" id="pc-x" placeholder="Notes (velo, feel…)"></div>
+      <button class="btn gold full mt" data-act="pcsave" data-id="${esc(email)}">Save</button></div>
+    <div class="vgh">History</div>${L.length?L.slice(0,30).map(t=>`<div class="row small" style="gap:8px;padding:7px 0;border-top:1px solid var(--line)"><span style="width:62px">${parseD(t.date).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span><span class="grow">${esc(t.type)}${t.notes?` · <span class="muted">${esc(t.notes)}</span>`:''}</span><b>${t.pitches||0}</b><button class="btn sm" data-act="pcdel" data-id="${esc(t.id)}" aria-label="Delete">✕</button></div>`).join(''):'<p class="muted small">Nothing logged yet.</p>'}
+    <button class="btn full mt" data-act="close">Close</button>`); }
+function restSheet(){ const g=(CD.rest&&CD.rest.length?CD.rest:REST_DEFAULT);
+  sheet(`<h3>Rest guide</h3><p class="muted small">Days of rest after a day’s pitch total. Bullpens, games and live BP count; flat ground and long toss don’t. Adjust to your program.</p>
+    ${g.map(([max,d],i)=>`<div class="row" style="gap:8px;margin:6px 0"><span class="small" style="width:110px">${i===0?'1':g[i-1][0]+1}–${max>=999?'+':max} pitches</span>${max<999?`<input class="in rg-max" data-i="${i}" type="number" value="${max}" style="width:80px">`:'<span style="width:80px"></span>'}<input class="in rg-d grow" data-i="${i}" type="number" min="0" max="7" value="${d}"><span class="small muted">days</span></div>`).join('')}
+    <div class="grid2 mt"><button class="btn" data-act="close">Cancel</button><button class="btn gold" data-act="restsave">Save</button></div>`); }
+/* ===== Games & travel ===== */
+const EVK={game:{i:'🏟️',l:'Game'},travel:{i:'🚌',l:'Travel'},event:{i:'📌',l:'Event'}};
+function eventsOn(d,team){ return (S.events||[]).filter(e=>e.date===d&&(e.team==='both'||e.team===team)).sort((a,b)=>(a.time||'').localeCompare(b.time||'')); }
+function evLine(e){ const k=EVK[e.kind]||EVK.event; return `${k.i} <b>${esc(e.title||k.l)}</b>${e.time?` · ${fmt(toM(e.time))}`:''}${e.depart?` · <span class="muted">bus ${fmt(toM(e.depart))}</span>`:''}${e.location?` · <span class="muted">${esc(e.location)}</span>`:''}`; }
+function evHTML(d,team){ const ev=eventsOn(d,team); return ev.map(e=>`<button class="dayplan" data-act="${RO?'evview':'evedit'}" data-id="${e.id}" style="border-left:3px solid var(--gold)"><div class="small" style="text-align:left">${evLine(e)}</div></button>`).join(''); }
+function evSheet(e){ const isNew=!e; e=e||{id:uid(),kind:'game',team:S.team,date:newDate||todayISO(),time:'',title:'',location:'',home:'',depart:'',notes:''};
+  sheet(`<h3>${isNew?'Add game or event':'Edit'}</h3>
+    <div class="row" style="gap:6px">${Object.entries(EVK).map(([k,v])=>`<label class="pill" style="cursor:pointer"><input type="radio" name="ev-k" value="${k}" ${e.kind===k?'checked':''}> ${v.i} ${v.l}</label>`).join('')}</div>
+    <label class="f mt" for="ev-t" style="display:block">Title</label><input class="in" id="ev-t" value="${esc(e.title)}" placeholder="vs. Monroe CC / Bus to Erie / Team dinner">
+    <div class="grid2 mt"><div><label class="f" for="ev-d">Date</label><input class="in" type="date" id="ev-d" value="${esc(e.date)}"></div><div><label class="f" for="ev-tm">Start time</label><input class="in" type="time" id="ev-tm" value="${esc(e.time||'')}"></div></div>
+    <div class="grid2 mt"><div><label class="f" for="ev-dp">Bus leaves (optional)</label><input class="in" type="time" id="ev-dp" value="${esc(e.depart||'')}"></div><div><label class="f" for="ev-h">Home / away</label><select class="in" id="ev-h"><option value="">—</option><option ${e.home==='Home'?'selected':''}>Home</option><option ${e.home==='Away'?'selected':''}>Away</option><option ${e.home==='Neutral'?'selected':''}>Neutral</option></select></div></div>
+    <label class="f mt" for="ev-l" style="display:block">Location</label><input class="in" id="ev-l" value="${esc(e.location||'')}" placeholder="Field or address">
+    <label class="f mt" for="ev-sq" style="display:block">Squad</label><select class="in" id="ev-sq">${TEAMS.map(t=>`<option value="${t.id}" ${e.team===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}<option value="both" ${e.team==='both'?'selected':''}>All squads</option></select>
+    <label class="f mt" for="ev-n" style="display:block">Notes</label><textarea class="in" id="ev-n" rows="2" placeholder="Uniform, what to bring, meal money…">${esc(e.notes||'')}</textarea>
+    <div class="grid2 mt2"><button class="btn" data-act="close">Cancel</button><button class="btn gold" data-act="evsave" data-id="${e.id}">Save</button></div>
+    ${isNew?'':`<button class="btn danger full mt" data-act="evdel" data-id="${e.id}">Delete</button>`}`); }
+function evView(e){ const k=EVK[e.kind]||EVK.event; sheet(`<h3>${k.i} ${esc(e.title||k.l)}</h3><p>${dateStr(e.date)}${e.time?' · '+fmt(toM(e.time)):''}${e.home?' · '+esc(e.home):''}</p>${e.depart?`<p><b>Bus leaves:</b> ${fmt(toM(e.depart))}</p>`:''}${e.location?`<p><b>Where:</b> ${esc(e.location)}</p>`:''}${e.notes?`<p style="white-space:pre-wrap">${esc(e.notes)}</p>`:''}<button class="btn full mt" data-act="close">Close</button>`); }
+function calFeedSheet(){ const t=TM(); if(!t||!t.cal_key){ sheet(`<h3>📅 Add to your phone’s calendar</h3><p class="small">${DEMO_MODE()?'This works in the real app, not the demo.':'This turns on after the latest teams setup is run in Supabase.'}</p><button class="btn full mt" data-act="close">OK</button>`); return; }
+  const base=(window.PP_calBase||'')+'?t='+t.id+'&k='+t.cal_key;
+  sheet(`<h3>📅 Add to your phone’s calendar</h3><p class="muted small">Practices, games and travel show up in your phone’s calendar and update on their own.</p>
+    ${TEAMS.map(q=>{ const u=base+'&s='+q.id, wc=u.replace(/^https:/,'webcal:'); return `<div class="card"><b>${esc(q.name)}</b><div class="grid2 mt"><a class="btn sm gold" href="${esc(wc)}" style="text-align:center;text-decoration:none">iPhone / Mac</a><a class="btn sm" target="_blank" rel="noopener" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(wc)}" style="text-align:center;text-decoration:none">Google</a></div><button class="btn sm full mt" data-act="calcopy" data-id="${esc(u)}">Copy link</button></div>`; }).join('')}
+    <button class="btn full mt" data-act="close">Close</button>`); }
+function DEMO_MODE(){ return !!window.PP_isDemo; }
+/* program check-offs */
+let PCHK=null;
+function progItems(g){ return (g.body||'').split('\n').map(x=>x.trim()).filter(Boolean); }
+function chkDone(pid,email,i){ return (PCHK||[]).some(c=>c.program_id===pid&&c.email===email&&c.item===i); }
 
 let AIRES=null, AIBUSY=false;
 function vTools(){
@@ -1174,7 +1339,7 @@ function vHome(){
   ${TM()?`<div class="small" style="margin-top:14px;color:var(--gold2);font-weight:700;letter-spacing:.04em;text-transform:uppercase">${esc(TM().name)}</div>`:''}
   <h2 style="margin-top:${TM()?'2':'14'}px">${first?'Hey, '+esc(first):'Welcome'}</h2>
   <p class="muted small" style="margin-top:-6px">${ACCT?esc(ACCT.email)+' · '+(coach?'Coach':'Player'):''}</p>
-  ${coach&&TM()&&!S.setupDone?setupCard():''}`;
+  ${coach&&TM()&&S.ownVids&&!S.setupDone?setupCard():''}`;
   if(coach) h+=`<div class="tiles">
     <button class="tile gold" data-act="ai"><span class="ti">✦</span><b>AI assistant</b><span class="small">Chat, attach files, change anything · Shortcuts</span></button>
     <button class="tile" data-act="teamview"><span class="ti">👥</span><b>Players & programs</b><span class="small">Profiles and assigned programs</span></button>
@@ -1184,12 +1349,15 @@ function vHome(){
   if(!coach){ h+=`<div class="vgh">Assigned to you</div>`;
     h+=(PROGS&&PROGS.length)?PROGS.map(g=>`<div class="card glass" data-act="prog" data-id="${esc(g.id)}" style="cursor:pointer"><div class="row"><b class="grow">${esc(g.name)}</b><span class="muted">›</span></div>${g.body?`<div class="muted small" style="margin-top:4px">${esc(g.body.split('\n')[0].slice(0,90))}</div>`:''}</div>`).join('')
       :`<div class="card glass muted small">${PROGS===null?'Loading…':'Nothing assigned to you right now. When a coach gives you a program, it shows up here.'}</div>`; }
+  if(coach&&TM()&&cdReady()){ const outs=(TEAMLIST||[]).filter(m=>m.role!=='coach'&&avOf(m.email)); if(outs.length) h+=`<div class="vgh">Not fully available</div><div class="card glass">${outs.map(m=>`<div class="row small" style="gap:8px;padding:5px 0" data-act="memedit" data-id="${esc(m.email)}"><span class="grow">${esc(pName(m))}</span>${avBadge(m.email)}</div>${avOf(m.email).note?`<div class="muted small" style="margin:-4px 0 4px">${esc(avOf(m.email).note)}</div>`:''}`).join('')}</div>`; }
   h+=`<div class="vgh">This week · ${esc(teamName(S.team))}</div>`;
   for(let i=0;i<7;i++){ const d=addDays(ws,i), ps=S.plans.filter(p=>p.team===S.team&&p.date===d).sort((a,b)=>toM(a.start)-toM(b.start)); const past=d<t0, today=d===t0;
+    const evs=eventsOn(d,S.team); evs.forEach(e=>{ if(past&&!today) return; h+=`<div class="wk ${today?'today':''}" data-act="${RO?'evview':'evedit'}" data-id="${e.id}"><div class="wd"><b>${DOWS[i]}</b><span>${parseD(d).getDate()}</span></div><div class="grow small" style="min-width:0">${evLine(e)}</div><span class="muted">›</span></div>`; });
+    if(!ps.length&&evs.length) continue;
     if(!ps.length){ if(!past||today) h+=`<div class="wk ${today?'today':''}"><div class="wd"><b>${DOWS[i]}</b><span>${parseD(d).getDate()}</span></div><div class="grow muted small">${(S.skip||[]).some(x=>x.team===S.team&&x.date===d)?'Canceled':'No practice'}</div></div>`; continue; }
     ps.forEach(p=>{ h+=`<div class="wk ${today?'today':''} ${past?'past':''}" data-act="open" data-id="${p.id}"><div class="wd"><b>${DOWS[i]}</b><span>${parseD(d).getDate()}</span></div>
       <div class="grow" style="min-width:0"><div><b>${planSpan(p)}</b>${today?' <span class="pill" style="background:var(--gold);color:#111a33">Today</span>':''}</div><div class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.focus||'Practice')}</div>${p.gear?`<div class="muted small">👕 ${esc(p.gear)}</div>`:''}</div><span class="muted">›</span></div>`; }); }
-  h+=`<button class="btn full mt glass" data-act="nav" data-id="cal">Open full calendar</button>`;
+  h+=`<div class="grid2 mt"><button class="btn glass" data-act="nav" data-id="cal">Full calendar</button><button class="btn glass" data-act="calfeed">📅 Add to my phone</button></div>`;
   if(!coach) h+=`<div class="grid2 mt"><button class="btn glass" data-act="notif">🔔 Notifications</button><button class="btn glass" data-act="signout">Sign out</button></div>`;
   if(TM()){ const my=window.PP_myTeams?window.PP_myTeams():[];
     h+=`<div class="mt" style="margin-bottom:10px">${my.length>1?`<label class="f" for="sw-team">Switch team</label><select class="in glass" id="sw-team">${my.map(t=>`<option value="${t.id}" ${t.id===TM().id?'selected':''}>${esc(t.name)}${t.role==='coach'?' (coach)':''}</option>`).join('')}</select>`:''}
@@ -1199,7 +1367,7 @@ function vHome(){
 function render(){
   renderTop();
   const app=document.getElementById('app');
-  if(view==='plans') app.innerHTML=vPlans();
+  if(view==='plans'){ view='cal'; app.innerHTML=vCal(); }
   else if(view==='edit') app.innerHTML=vEdit();
   else if(view==='card') app.innerHTML=vCard();
   else if(view==='library') app.innerHTML=vLibrary();
@@ -1213,6 +1381,7 @@ function render(){
   else if(view==='teamset') app.innerHTML=vTeamSet();
   else if(view==='recruit') app.innerHTML=vRecruit();
   else if(view==='ai') app.innerHTML=vAI();
+  else if(view==='live') app.innerHTML=vLive();
 }
 
 function vPlans(){
@@ -1228,12 +1397,13 @@ function vPlans(){
 }
 
 function vEdit(){
-  const p=curPlan(); if(!p){view='plans';return vPlans();}
+  const p=curPlan(); if(!p){view='cal';return vCal();}
   const sc=sched(p), isTeam=schedKey==='team', g=sc.obj;
   const t=total(sc); let clock=toM(sc.start);
   const sum=cats=>sc.blocks.filter(b=>cats.includes(b.cat)).reduce((a,b)=>a+(+b.min),0);
-  let h=`<div class="row mt"><button class="btn sm" data-act="nav" data-id="${backTo}">‹ ${backTo==='cal'?'Calendar':backTo==='home'?'Home':'Plans'}</button><div class="grow"></div>
-    <button class="btn sm blue" data-act="card">Dugout card</button></div>
+  let h=`<div class="row mt"><button class="btn sm" data-act="nav" data-id="${backTo}">‹ ${backTo==='home'?'Home':'Calendar'}</button><div class="grow"></div>
+    <button class="btn sm gold" data-act="live">▶ Live</button><button class="btn sm blue" data-act="card" style="margin-left:6px">Dugout card</button></div>
+  ${TM()?`<button class="btn full mt" data-act="att" data-id="${p.id}">✓ Attendance${CD&&attCount(p.id).marked?` · ${attCount(p.id).here} here`:''}</button>`:''}
   <div class="card mt">
     <label class="f">Focus / theme</label><input class="in" data-f="focus" value="${esc(p.focus)}" placeholder="e.g. Bunt defense + 2-strike hitting">
     <div class="grid2 mt"><div><label class="f">Date</label><input class="in" type="date" data-f="date" value="${esc(p.date)}"></div>
@@ -1289,7 +1459,7 @@ function cardTable(blocks,start,showMin){
 function vCard(){
   const p=curPlan(); const team=TEAMS.find(t=>t.id===p.team).name; const gs=p.groups.filter(g=>g.blocks.length);
   const rng=(bl,st)=>fmt(toM(st))+'–'+fmt(toM(st)+total({blocks:bl}));
-  return `<div class="row mt"><button class="btn sm" data-act="back">${RO?'‹ Back':'‹ Back to plan'}</button><div class="grow"></div><button class="btn sm" data-act="copy">Copy as text</button><button class="btn sm gold" data-act="print" style="margin-left:6px">Print / PDF</button></div>
+  return `<div class="row mt"><button class="btn sm" data-act="back">${RO?'‹ Back':'‹ Back to plan'}</button><div class="grow"></div><button class="btn sm" data-act="copy">Copy</button><button class="btn sm" data-act="print" style="margin-left:6px">Print</button><button class="btn sm gold" data-act="live" style="margin-left:6px">▶ Live</button></div>
   <div class="dcard mt"><div class="hd"><div class="ttl">${esc(team)} Practice Plan</div>
   <div style="font-weight:700;margin-top:4px">${dateStr(p.date)}${p.location?' · '+esc(p.location):''}</div>
   ${p.focus?`<div style="margin-top:2px">Focus: ${esc(p.focus)}</div>`:''}
@@ -1349,12 +1519,13 @@ function vCal(){
     const all={blocks:wk.flatMap(p=>p.blocks)}, tm=total(all);
     let h=tog+`<div class="calnav"><button class="ar" data-act="calprev">‹</button><div class="lbl">${lbl}</div><button class="ar" data-act="calnext">›</button></div>
     <div class="card mt"><div class="row"><div class="grow"><b>${wk.length} practice${wk.length===1?'':'s'}</b> <span class="muted">· ${durStr(tm)} planned</span></div>
-    </div><div class="grid2 mt"><button class="btn sm gold" data-act="fillweek">Fill week</button><button class="btn sm" data-act="copyweek">Copy last week</button></div>${tm?catBar(all,true):'<div class="muted small mt">Nothing planned this week yet. Tap + Plan on a day, or copy last week.</div>'}</div>`;
+    </div>${RO?'':`<div class="grid2 mt"><button class="btn sm gold" data-act="fillweek">Fill week</button><button class="btn sm" data-act="copyweek">Copy last week</button></div><div class="grid2 mt"><button class="btn sm" data-act="evnew">+ Game / event</button><button class="btn sm" data-act="calfeed">📅 Phone calendar</button></div>`}${tm?catBar(all,true):'<div class="muted small mt">Nothing planned this week yet. Tap + Plan on a day, or copy last week.</div>'}</div>`;
     for(let i=0;i<7;i++){
       const d=addDays(calWeek,i), ps=teamPlansOn(d), dt=parseD(d);
       h+=`<div class="card" ${d===td?'style="border-color:var(--gold)"':''}><div class="dayhd"><span class="dn">${dt.toLocaleDateString(undefined,{weekday:'short'})}</span><span class="muted">${dt.toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span>${d===td?'<span class="pill" style="color:var(--gold)">Today</span>':''}<span class="grow"></span><button class="btn sm" data-act="newon" data-id="${d}">+ Plan</button></div>`;
+      h+=evHTML(d,S.team);
       h+= ps.length? ps.map(p=>{const t=total(p);return `<button class="dayplan" data-act="open" data-id="${p.id}"><div class="row"><div class="grow"><b>${esc(p.focus||'Practice')}</b><div class="muted small">${fmt(toM(p.start),1)}–${fmt(toM(p.start)+t,1)}${p.location?' · '+esc(p.location):''}</div></div><span class="pill">${durStr(t)}</span></div>${catBar(p)}</button>`;}).join('')
-        : '<div class="muted small">No practice</div>';
+        : (eventsOn(d,S.team).length?'':'<div class="muted small">No practice</div>');
       h+='</div>';
     }
     return h;
@@ -1370,7 +1541,7 @@ function vCal(){
   for(let i=0;i<42;i++){
     const dt=parseD(d); if(i>=35&&dt.getMonth()+1!==m) break;
     const ps=teamPlansOn(d);
-    h+=`<button class="mcell ${dt.getMonth()+1!==m?'out':''} ${d===td?'today':''}" data-act="gotoweek" data-id="${d}"><span class="n">${dt.getDate()}</span>${ps.map(p=>`<span class="pd" title="${esc(p.focus||'Practice')}">${fmt(toM(p.start))}</span>`).join('')}</button>`;
+    h+=`<button class="mcell ${dt.getMonth()+1!==m?'out':''} ${d===td?'today':''}" data-act="gotoweek" data-id="${d}"><span class="n">${dt.getDate()}</span>${eventsOn(d,S.team).map(e=>`<span class="pd" title="${esc(e.title||'')}">${(EVK[e.kind]||EVK.event).i}</span>`).join('')}${ps.map(p=>`<span class="pd" title="${esc(p.focus||'Practice')}">${fmt(toM(p.start))}</span>`).join('')}</button>`;
     d=addDays(d,1);
   }
   return h+'</div>';
@@ -1481,7 +1652,7 @@ function tplNameSheet(){
 }
 
 function newPlan(tpl){
-  backTo=view==='cal'?'cal':'plans';
+  backTo=view==='home'?'home':'cal';
   const p={id:uid(),team:S.team,date:newDate||todayISO(),start:tpl?tpl.start:'15:00',location:'',focus:tpl?tpl.focus:'',notes:'',
     gear:gearFor(S.team,newDate||todayISO())||(tpl?(tpl.gear||''):''),quote:weekQuote(S.team,newDate||todayISO()),blocks:tpl?JSON.parse(JSON.stringify(tpl.blocks)):[],groups:tpl&&tpl.groups?JSON.parse(JSON.stringify(tpl.groups)):defGroups(tpl?tpl.start:'15:00')};
   schedKey='team';
@@ -1494,8 +1665,8 @@ document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[d
   const el=e.target.closest('[data-act]'); if(!el) return;
   const a=el.dataset.act, id=el.dataset.id, p=curPlan(); const o=p&&(view==='edit'||view==='library')?sched(p).obj:null;
   if(a==='closebg'){ if(e.target===el) closeSheet(); return; }
-  if(RO){ const ok=['close','team','nav','calmode','caltoday','calprev','calnext','gotoweek','copy','libcat','vidtab','expd','sched','signout','prog','progback','print','notif','notifon','notifoff','joinmore'];
-    if(a==='open'){ editingId=id; backTo=view==='cal'||view==='home'?view:'plans'; view='card'; render(); window.scrollTo(0,0); return; }
+  if(RO){ const ok=['close','team','nav','calmode','caltoday','calprev','calnext','gotoweek','copy','libcat','vidtab','expd','sched','signout','prog','progback','print','notif','notifon','notifoff','joinmore','evview','calfeed','calcopy','pchk','live','livego','liveexit','livehorn','livenow','livenext','liveprev','livepause','liveplus'];
+    if(a==='open'){ editingId=id; backTo=view==='home'?'home':'cal'; view='card'; render(); window.scrollTo(0,0); return; }
     if(a==='back'){ view=backTo; render(); return; }
     if(!ok.includes(a)) return; }
   if(a==='signout'){ window.PP_signOut&&window.PP_signOut(); return; }
@@ -1522,7 +1693,7 @@ document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[d
   if(a==='rcstar'){ syncRC(); rcDraft.interest=+id; rcEditSheet(); return; }
   if(a==='rcsave'){ syncRC(); const d=rcDraft; if(!d.name.trim()){ toast('Enter a name'); return; }
     const isP=["P","LHP","RHP"].includes(d._pos), keep=new Set(rSets({pos:isP?'P':d._pos,twoWay:d.twoWay}).flat().map(([k])=>k));
-    const r={id:d.id,squad:d.squad||S.team,name:d.name.trim(),year:d.year,committed:!!d.committed,pos:isP?'P':d._pos,throws:/^[LR]HP$/.test(d._pos)?d._pos[0]:(isP?(d.throws||''):''),hometown:d.hometown,hs:d.hs,team:d.team,links:d.links,interest:d.interest||0,pot:d.pot||0,twoWay:!!d.twoWay,notes:d.notes,grades:Object.fromEntries(Object.entries(d.grades).filter(([k])=>keep.has(k)))};
+    const r={id:d.id,squad:d.squad||S.team,name:d.name.trim(),year:d.year,committed:!!d.committed,pos:isP?'P':d._pos,throws:/^[LR]HP$/.test(d._pos)?d._pos[0]:(isP?(d.throws||''):''),hometown:d.hometown,hs:d.hs,team:d.team,links:d.links,ht:d.ht||0,wt:d.wt||0,sixty:d.sixty||0,interest:d.interest||0,pot:d.pot||0,twoWay:!!d.twoWay,notes:d.notes,grades:Object.fromEntries(Object.entries(d.grades).filter(([k])=>keep.has(k)))};
     closeSheet(); window.PP_saveRecruit(r).then(()=>{ render(); const i=rcShown.indexOf(r.id); if(i>-1) rcViewSheet(i); }).catch(()=>toast('Couldn’t save. Try again.')); return; }
   if(a==='rcdel'){ const d=rcDraft; confirmSheet('Delete '+d.name+'?',()=>window.PP_delRecruit(d.id).then(()=>render()).catch(()=>toast('Couldn’t delete')),'Delete'); return; }
   if(a==='ai'){ view='ai'; render(); window.scrollTo(0,document.body.scrollHeight); return; }
@@ -1533,6 +1704,35 @@ document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[d
   if(a==='airmf'){ const el=document.getElementById('ai-in'); window._aiDraft=el?el.value:''; AIFILES.splice(+id,1); render(); return; }
   if(a==='aiapply2'){ aiApply(+id); return; }
   if(a==='aiskip'){ const m=AICHAT[+id]; if(m){ m.skipped=true; aiSave(); render(); } return; }
+  if(a==='live'){ liveAsk(id||(curPlan()&&curPlan().id)); return; }
+  if(a==='livego'){ const [pid,mode]=id.split('|'); liveGo(pid,mode); return; }
+  if(a==='liveexit'){ liveExit(); return; }
+  if(a==='livehorn'){ LIVE.horn=!LIVE.horn; render(); return; }
+  if(a==='livenow'){ LIVE.t0=Date.now(); LIVE.mode='now'; LIVE.lastIdx=null; render(); return; }
+  if(a==='livenext'||a==='liveprev'){ const st=liveState(); if(!st) return; const tgt=a==='livenext'?Math.min(st.idx+1,LIVE.durs.length):Math.max(st.idx-1,0); const now=LIVE.pausedAt||Date.now(); LIVE.t0=now-liveCum(tgt); LIVE.mode='now'; LIVE.lastIdx=tgt; render(); return; }
+  if(a==='livepause'){ if(LIVE.pausedAt){ LIVE.t0+=Date.now()-LIVE.pausedAt; LIVE.pausedAt=null; LIVE.mode='now'; } else LIVE.pausedAt=Date.now(); render(); return; }
+  if(a==='liveplus'){ const st=liveState(); if(st&&st.idx>=0&&st.idx<LIVE.durs.length){ LIVE.durs[st.idx]+=60000; } render(); return; }
+  if(a==='att'){ attSheet(id); return; }
+  if(a==='attset'){ const [pid,em,st]=id.split('|'); const m=(CD.att[pid]=CD.att[pid]||{}); if(m[em]===st) delete m[em]; else m[em]=st; window.PP_cdSave('att:'+pid,m); attSheet(pid); return; }
+  if(a==='attall'){ const p=S.plans.find(x=>x.id===id); const m=(CD.att[id]=CD.att[id]||{}); squadPlayers(p.team).forEach(pl=>{ if(!m[pl.email]) m[pl.email]=avOf(pl.email)&&avOf(pl.email).status==='out'?'excused':'present'; }); window.PP_cdSave('att:'+id,m); attSheet(id); return; }
+  if(a==='avpick'){ document.getElementById('av-s').value=id; document.querySelectorAll('.av-b').forEach(b=>{ const v=AV[b.dataset.k]; b.style.cssText=b.dataset.k===id?`background:${v.c};color:#111a33;border-color:${v.c}`:''; }); return; }
+  if(a==='pcopen'){ pcSheet(id); return; }
+  if(a==='pcsave'){ const g=x=>document.getElementById(x); const n=+g('pc-n').value; const ty=g('pc-t').value; if(!(n>0)&&!/Long toss|Flat ground/.test(ty)){ toast('Enter the pitch count'); return; }
+    const t={id:'t'+uid(),email:id,date:g('pc-d').value||todayISO(),type:ty,pitches:n||0,notes:g('pc-x').value.trim(),ts:Date.now()}; CD.throws[t.id]=t; window.PP_cdSave('throw:'+t.id,t); pcSheet(id); render(); return; }
+  if(a==='pcdel'){ const t=CD.throws[id]; if(!t) return; delete CD.throws[id]; window.PP_cdDel('throw:'+id); pcSheet(t.email); render(); return; }
+  if(a==='restguide'){ restSheet(); return; }
+  if(a==='restsave'){ const g=(CD.rest&&CD.rest.length?CD.rest:REST_DEFAULT).map(x=>x.slice()); document.querySelectorAll('.rg-max').forEach(el=>{ g[+el.dataset.i][0]=Math.max(1,+el.value||g[+el.dataset.i][0]); }); document.querySelectorAll('.rg-d').forEach(el=>{ g[+el.dataset.i][1]=Math.max(0,Math.min(7,+el.value||0)); });
+    for(let i=1;i<g.length-1;i++) if(g[i][0]<=g[i-1][0]) g[i][0]=g[i-1][0]+1; CD.rest=g; window.PP_cdSave('rest',g); closeSheet(); render(); toast('Rest guide saved'); return; }
+  if(a==='evnew'){ newDate=id||null; evSheet(null); return; }
+  if(a==='evedit'){ const e=(S.events||[]).find(x=>x.id===id); if(e) evSheet(e); return; }
+  if(a==='evview'){ const e=(S.events||[]).find(x=>x.id===id); if(e) evView(e); return; }
+  if(a==='evsave'){ const g=x=>document.getElementById(x); const k=(document.querySelector('input[name=ev-k]:checked')||{}).value||'game'; if(!g('ev-d').value){ toast('Pick a date'); return; }
+    const e={id,kind:k,title:g('ev-t').value.trim(),date:g('ev-d').value,time:g('ev-tm').value,depart:g('ev-dp').value,home:g('ev-h').value,location:g('ev-l').value.trim(),team:g('ev-sq').value,notes:g('ev-n').value.trim()};
+    S.events=(S.events||[]).filter(x=>x.id!==id); S.events.push(e); save(); closeSheet(); render(); toast('Saved'); return; }
+  if(a==='evdel'){ S.events=(S.events||[]).filter(x=>x.id!==id); save(); closeSheet(); render(); return; }
+  if(a==='calfeed'){ calFeedSheet(); return; }
+  if(a==='calcopy'){ (navigator.clipboard?navigator.clipboard.writeText(id):Promise.reject()).then(()=>toast('Link copied')).catch(()=>showText(id)); return; }
+  if(a==='pchk'){ const [pid,i]=id.split('|'); const done=chkDone(pid,ACCT.email,+i); window.PP_check(pid,+i,!done).then(()=>render()).catch(()=>toast('Couldn’t save — check your connection')); return; }
   if(a==='notif'){ notifSheet(); return; }
   if(a==='notifon'){ const teams=[...document.querySelectorAll('.nt-t:checked')].map(x=>x.value); if(!teams.length){toast('Pick a team');return;}
     window.PP_pushOn(teams).then(()=>{ try{localStorage.setItem('pp_notif_on','1');}catch(e){} closeSheet(); toast('Notifications on'); render(); }).catch(e=>toast(e.message==='denied'?'Notifications were blocked. Allow them in Settings.':e.message==='off'?'Notifications aren’t set up yet.':'Couldn’t turn on notifications')); return; }
@@ -1575,6 +1775,7 @@ document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[d
   if(a==='memsave'){ const g=x=>document.getElementById(x); const m=(TEAMLIST||[]).find(x=>x.email===id)||{email:id,role:'player'};
     const role=g('me-r')?g('me-r').value:m.role, want=[...layer.querySelectorAll('.me-pg:checked')].map(x=>x.value);
     const prof={name:g('me-n')?g('me-n').value.trim()||null:m.name,pos:g('me-p')?g('me-p').value.trim()||null:m.pos,team:g('me-t')?g('me-t').value||null:m.team};
+    if(g('av-s')&&CD){ const st=g('av-s').value; if(st==='ok'&&!g('av-n').value.trim()) delete CD.avail[id]; else CD.avail[id]={status:st,note:g('av-n').value.trim(),until:g('av-u').value||''}; window.PP_cdSave('avail',CD.avail); }
     closeSheet(); window.PP_saveMember(id,role,prof,want); return; }
   if(a==='progadd'){ pdraft={id:'pg'+uid(),name:'',body:'',files:[],assigned:[],_isNew:true}; progSheet(); return; }
   if(a==='progedit'){ const g=(PROGS||[]).find(x=>x.id===id); if(!g) return; pdraft={...JSON.parse(JSON.stringify(g)),files:g.files||[],assigned:g.assigned||[],_isNew:false}; progSheet(); return; }
@@ -1601,7 +1802,7 @@ document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[d
     case 'addgroup': addGroupSheet(); break;
     case 'mkgroup': mkGroup(id); break;
     case 'delgroup': confirmSheet('Remove the '+o.name+' group and its blocks?',()=>{p.groups=p.groups.filter(g=>g.id!==o.id);schedKey='team';save();render();},'Remove'); break;
-    case 'team': S.team=id; save(); if(view==='edit'||view==='card') view='plans'; render(); break;
+    case 'team': S.team=id; save(); if(view==='edit'||view==='card') view='cal'; render(); break;
     case 'nav': view=id; pickMode=false; render(); window.scrollTo(0,0); break;
     case 'newplan': newDate=null; newPlanSheet(); break;
     case 'newon': newDate=id; newPlanSheet(); break;
@@ -1612,15 +1813,23 @@ document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[d
       else {let [y,m]=calMonth.split('-').map(Number); m+=k; if(m<1){m=12;y--;} if(m>12){m=1;y++;} calMonth=y+'-'+String(m).padStart(2,'0');}
       render(); break;}
     case 'gotoweek': calWeek=weekStart(id); calMode='week'; render(); window.scrollTo(0,0); break;
-    case 'copyweek': {const ps=S.plans.filter(p=>p.team===S.team&&p.date>=addDays(calWeek,-7)&&p.date<addDays(calWeek,0));
-      if(!ps.length){toast('Nothing planned last week');break;}
-      const doCopy=()=>{ps.forEach(p=>{const c=JSON.parse(JSON.stringify(p));c.id=uid();c.date=addDays(p.date,7);c.blocks.forEach(b=>b.id=uid()); c.groups.forEach(g=>g.id=uid());S.plans.push(c);});save();render();toast('Copied '+ps.length+' plan'+(ps.length>1?'s':''));};
-      const have=S.plans.some(p=>p.team===S.team&&p.date>=calWeek&&p.date<=addDays(calWeek,6));
-      if(have) confirmSheet('This week already has plans. Add last week\'s too?',doCopy,'Copy anyway'); else doCopy(); break;}
+    case 'copyweek': { const from=addDays(calWeek,-7), to=addDays(calWeek,-1);
+      const cnt=t=>S.plans.filter(p=>p.team===t&&p.date>=from&&p.date<=to&&!/bills/i.test(p.focus||'')).length;
+      if(!TEAMS.some(t=>cnt(t.id))){ toast('Nothing planned last week'); break; }
+      sheet(`<h3>Copy last week</h3><p class="muted small">Copies ${dateStr(from)} – ${dateStr(to)} onto this week. Days that already have a practice, or are canceled, are left alone unless you choose Replace.</p>
+        ${TEAMS.map(t=>`<label class="row" style="gap:10px;padding:8px 0"><input type="checkbox" class="cw-t" value="${t.id}" ${t.id===S.team?'checked':''} style="width:20px;height:20px"><span>${esc(t.name)} <span class="muted small">(${cnt(t.id)} practices)</span></span></label>`).join('')}
+        <label class="row" style="gap:10px;padding:8px 0;border-top:1px solid var(--line)"><input type="checkbox" id="cw-r" style="width:20px;height:20px"><span class="small">Replace practices already on this week</span></label>
+        <div class="grid2 mt"><button class="btn" data-act="close">Cancel</button><button class="btn gold" data-act="copyweekgo">Copy</button></div>`); break; }
+    case 'copyweekgo': { const from=addDays(calWeek,-7), to=addDays(calWeek,-1), teams=[...document.querySelectorAll('.cw-t:checked')].map(x=>x.value), rp=document.getElementById('cw-r').checked; let n=0;
+      UNDO={json:JSON.stringify(S),label:'Copied last week'};
+      teams.forEach(t=>S.plans.filter(p=>p.team===t&&p.date>=from&&p.date<=to&&!/bills/i.test(p.focus||'')).forEach(p=>{ const d=addDays(p.date,7);
+        if((S.skip||[]).some(x=>x.team===t&&x.date===d)) return; const ex=S.plans.filter(x=>x.team===t&&x.date===d); if(ex.length&&!rp) return; if(rp) S.plans=S.plans.filter(x=>!(x.team===t&&x.date===d&&!/bills/i.test(x.focus||'')));
+        const c=JSON.parse(JSON.stringify(p)); c.id=uid(); c.date=d; c.blocks.forEach(b=>b.id=uid()); (c.groups||[]).forEach(g=>{g.id=uid(); g.blocks.forEach(b=>b.id=uid());}); delete c.att; c.gear=gearFor(t,d)||c.gear; c.quote=weekQuote(t,d)||c.quote; S.plans.push(c); n++; }));
+      closeSheet(); save(); render(); toast(n?'Copied '+n+' practice'+(n===1?'':'s'):'Nothing to copy — those days already have practices'); break; }
     case 'blankplan': newPlan(null); break;
     case 'usetpl': newPlan(S.templates.find(t=>t.id===id)); break;
     case 'deltpl': confirmSheet('Delete this template?',()=>{S.templates=S.templates.filter(t=>t.id!==id);S.rules=S.rules.filter(r=>r.tplId!==id);save();render();}); break;
-    case 'open': schedKey='team'; backTo=view==='cal'||view==='home'?view:'plans'; editingId=id; view='edit'; render(); window.scrollTo(0,0); break;
+    case 'open': schedKey='team'; backTo=view==='home'?'home':'cal'; editingId=id; view='edit'; render(); window.scrollTo(0,0); break;
     case 'back': view=pickMode?'edit':'edit'; pickMode=false; render(); break;
     case 'card': view='card'; render(); window.scrollTo(0,0); break;
     case 'print': { const p=curPlan(), t0=document.title; document.title=(TEAMS.find(t=>t.id===p.team).name+' Practice '+p.date).replace(/\s+/g,' '); setTimeout(()=>{ window.print(); setTimeout(()=>document.title=t0,1000); },50); break; }
@@ -1659,13 +1868,18 @@ document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[d
     case 'newdrill': drillSheet({id:uid(),name:'',lib:libCat==='all'?'team':libCat,cat:LIBS[libCat==='all'?'team':libCat].cat,min:10,desc:'',custom:true},true); break;
     case 'editdrill': e.stopPropagation(); drillSheet(S.drills.find(x=>x.id===id),false); break;
     case 'savetpl': tplNameSheet(); break;
-    case 'dupplan': {const c={...JSON.parse(JSON.stringify(p)),id:uid(),date:todayISO()}; c.blocks.forEach(b=>b.id=uid()); S.plans.push(c); editingId=c.id; save(); render(); toast('Duplicated for today'); window.scrollTo(0,0); break;}
+    case 'dupplan': { sheet(`<h3>Copy this practice</h3><label class="f" for="dp-d">To which day?</label><input class="in" type="date" id="dp-d" value="${addDays(p.date,7)}">
+        <label class="f mt" style="display:block">Squads</label>${TEAMS.map(t=>`<label class="row" style="gap:10px;padding:6px 0"><input type="checkbox" class="dp-t" value="${t.id}" ${t.id===p.team?'checked':''} style="width:20px;height:20px"><span>${esc(t.name)}</span></label>`).join('')}
+        <div class="grid2 mt"><button class="btn" data-act="close">Cancel</button><button class="btn gold" data-act="dupplango">Copy</button></div>`); break; }
+    case 'dupplango': { const d=document.getElementById('dp-d').value, teams=[...document.querySelectorAll('.dp-t:checked')].map(x=>x.value); if(!d||!teams.length){ toast('Pick a day and squad'); break; } let last=null;
+      teams.forEach(t=>{ const c=JSON.parse(JSON.stringify(p)); c.id=uid(); c.team=t; c.date=d; c.blocks.forEach(b=>b.id=uid()); (c.groups||[]).forEach(g=>{g.id=uid(); g.blocks.forEach(b=>b.id=uid());}); delete c.att; c.gear=gearFor(t,d)||c.gear; c.quote=weekQuote(t,d)||c.quote; S.plans.push(c); last=c; });
+      closeSheet(); if(last){ editingId=last.id; S.team=last.team; } save(); render(); toast('Copied to '+dateStr(d)); window.scrollTo(0,0); break; }
     case 'delplan': confirmSheet('Delete this plan?',()=>{S.plans=S.plans.filter(x=>x.id!==p.id);view=backTo;save();render();}); break;
   }
 });
 function showText(txt){sheet(`<h3>Copy plan</h3><textarea class="in" style="min-height:300px;font-family:monospace;font-size:12px">${esc(txt)}</textarea><button class="btn full mt" data-act="close">Done</button>`);}
 
-document.addEventListener('change',e=>{ if(e.target.id==='rc-loc'){rcLoc=e.target.value;render();return;} if(e.target.id==='rc-int'){rcInt=+e.target.value;render();return;} if(e.target.id==='rc-sort'){rcSort=e.target.value;render();return;} if(e.target.id==='rc-p'||e.target.id==='rc-tw'){ syncRC(); rcEditSheet(); return; } if(e.target.id==='sw-team'){ window.PP_switchTeam&&window.PP_switchTeam(e.target.value); return; } if(e.target.id==='ns-to'){ const pk=document.getElementById('ns-pk'); if(pk) pk.style.display=e.target.value==='pick'?'block':'none'; } if(e.target.id==='bc'){ const co=document.getElementById('bco'), cp=curPlan(); const CP=(S.settings&&S.settings[cp&&cp.team]&&S.settings[cp.team].coach)||{}; if(co&&cp&&(!co.value.trim()||Object.values(CP).includes(co.value.trim()))) co.value=CP[e.target.value]||''; } });
+document.addEventListener('change',e=>{ if(e.target.id==='pc-all'){ window._allArms=e.target.checked; render(); return; } if(e.target.id==='rc-loc'){rcLoc=e.target.value;render();return;} if(e.target.id==='rc-int'){rcInt=+e.target.value;render();return;} if(e.target.id==='rc-sort'){rcSort=e.target.value;render();return;} if(e.target.id==='rc-p'||e.target.id==='rc-tw'){ syncRC(); rcEditSheet(); return; } if(e.target.id==='sw-team'){ window.PP_switchTeam&&window.PP_switchTeam(e.target.value); return; } if(e.target.id==='ns-to'){ const pk=document.getElementById('ns-pk'); if(pk) pk.style.display=e.target.value==='pick'?'block':'none'; } if(e.target.id==='bc'){ const co=document.getElementById('bco'), cp=curPlan(); const CP=(S.settings&&S.settings[cp&&cp.team]&&S.settings[cp.team].coach)||{}; if(co&&cp&&(!co.value.trim()||Object.values(CP).includes(co.value.trim()))) co.value=CP[e.target.value]||''; } });
 document.addEventListener('input',e=>{
   const f=e.target.dataset.f;
   if(f){const p=curPlan(); p[f]=e.target.value; if(f==='quote'){const w=weekStart(p.date); S.plans.forEach(x=>{if(x.team===p.team&&weekStart(x.date)===w) x.quote=p.quote;});} save();
@@ -1825,9 +2039,22 @@ function useTeam(t){ /* remember team on this device; reload if the page is show
   if(changed||curKey!==needKey){ location.reload(); return false; }
   return true;
 }
-window.PP_loadRecruits=async()=>{ if(!TEAM||RO) return; try{ const a=await rest('GET','pp_recruits?team_id=eq.'+TEAM.id+'&select=id,data'); RECR=(a||[]).map(x=>({...x.data,id:x.id})); }catch(e){ RECR=[]; toast(/404/.test(e.message)?'Run the latest supabase-teams.sql to turn on Recruiting.':'Couldn’t load recruits'); } if(view==='recruit') render(); };
+window.PP_loadRecruits=async()=>{ if(!TEAM||RO) return; try{ const a=await rest('GET','pp_recruits?team_id=eq.'+TEAM.id+'&select=id,data'); RECR=(a||[]).map(x=>({...x.data,id:x.id}));
+      for(const r of RECR){ if(r.ht||r.wt||r.sixty||r.hwChecked) continue; const p=rParseHW(r.notes); if(!p.ht&&!p.wt&&!p.sixty) continue; r.ht=p.ht||0; r.wt=p.wt||0; r.sixty=p.sixty||0; r.hwChecked=true; window.PP_saveRecruit(r).catch(()=>{}); } }catch(e){ RECR=[]; toast(/404/.test(e.message)?'Run the latest supabase-teams.sql to turn on Recruiting.':'Couldn’t load recruits'); } if(view==='recruit') render(); };
 window.PP_saveRecruit=async r=>{ await rest('POST','pp_recruits?on_conflict=team_id,id',{team_id:TEAM.id,id:r.id,data:r,updated_at:new Date().toISOString()},{Prefer:'resolution=merge-duplicates,return=minimal'}); const i=RECR.findIndex(x=>x.id===r.id); if(i>-1) RECR[i]=r; else RECR.push(r); };
 window.PP_delRecruit=async id=>{ await rest('DELETE','pp_recruits?team_id=eq.'+TEAM.id+'&id=eq.'+encodeURIComponent(id),null,{Prefer:'return=minimal'}); RECR=RECR.filter(x=>x.id!==id); };
+window.PP_calBase=C.url+'/functions/v1/pp-cal';
+let CDLOADING=false;
+window.PP_loadCD=async()=>{ if(CDLOADING||!TEAM||RO) return; CDLOADING=true;
+  try{ const a=await rest('GET','pp_coach_data?team_id=eq.'+TEAM.id+'&select=k,data')||[]; const o={att:{},avail:{},throws:{},rest:null};
+    a.forEach(r=>{ if(r.k==='avail') o.avail=r.data||{}; else if(r.k==='rest') o.rest=r.data; else if(r.k.startsWith('att:')) o.att[r.k.slice(4)]=r.data||{}; else if(r.k.startsWith('throw:')) o.throws[r.k.slice(6)]=r.data; });
+    CD=o; }catch(e){ CD={att:{},avail:{},throws:{},rest:null}; if(/404/.test(e.message)) toast('Run the latest supabase-teams.sql to turn on attendance and pitch counts.'); }
+  CDLOADING=false; if(['home','team','edit','card'].includes(view)) render(); };
+window.PP_cdSave=async(k,data)=>{ try{ await rest('POST','pp_coach_data?on_conflict=team_id,k',{team_id:TEAM.id,k,data,updated_at:new Date().toISOString()},{Prefer:'resolution=merge-duplicates,return=minimal'}); }catch(e){ toast('Not saved — check your connection'); } };
+window.PP_cdDel=async k=>{ try{ await rest('DELETE','pp_coach_data?team_id=eq.'+TEAM.id+'&k=eq.'+encodeURIComponent(k),null,{Prefer:'return=minimal'}); }catch(e){} };
+window.PP_loadChecks=async()=>{ if(!TEAM) return; try{ PCHK=await rest('GET','pp_prog_checks?team_id=eq.'+TEAM.id+'&select=program_id,email,item,done_at'+(RO?'&email=eq.'+encodeURIComponent(ACCT.email):''))||[]; }catch(e){ PCHK=[]; } if(view==='prog') render(); };
+window.PP_check=async(pid,item,on)=>{ if(on){ await rest('POST','pp_prog_checks',{team_id:TEAM.id,program_id:pid,email:ACCT.email,item},{Prefer:'return=minimal'}); PCHK=(PCHK||[]).concat([{program_id:pid,email:ACCT.email,item,done_at:new Date().toISOString()}]); }
+  else { await rest('DELETE','pp_prog_checks?program_id=eq.'+encodeURIComponent(pid)+'&email=eq.'+encodeURIComponent(ACCT.email)+'&item=eq.'+item,null,{Prefer:'return=minimal'}); PCHK=(PCHK||[]).filter(c=>!(c.program_id===pid&&c.email===ACCT.email&&c.item===item)); } };
 window.PP_switchTeam=id=>{ const t=MYTEAMS.find(x=>x.id===id); if(t) useTeam(t); };
 window.PP_myTeams=()=>MYTEAMS; window.PP_team=()=>TEAM;
 window.PP_onboard=()=>onboard('');
@@ -1902,8 +2129,8 @@ async function start(){
   TEAM=t; ACCT={email:sess.email,role:t.role}; RO=t.role!=='coach';
   close(); if(RO&&(view==='edit'||view==='templates'))view='home'; render();
   try{ await pull(true); }catch(e){}
-  PP_loadPrograms(); if(!RO) PP_loadTeam(); else { rest('GET','pp_team_members?team_id=eq.'+TEAM.id+'&select=email,role,name,squad&email=eq.'+encodeURIComponent(ACCT.email)).then(a=>{ if(a&&a[0]){ const m={...a[0],team:a[0].squad}; TEAMLIST=[m]; if(m.team&&TEAMS.some(x=>x.id===m.team)&&!sessionStorage.getItem('pp_teamset')){ S.team=m.team; try{sessionStorage.setItem('pp_teamset','1');}catch(e){} } if(view==='home') render(); } }).catch(()=>{}); }
-  setInterval(()=>{ if(!document.hidden){ pull(false).catch(()=>{}); PP_loadPrograms(); } }, RO?20000:45000);
+  PP_loadPrograms(); PP_loadChecks(); if(!RO){ PP_loadTeam(); PP_loadCD(); } else { rest('GET','pp_team_members?team_id=eq.'+TEAM.id+'&select=email,role,name,squad&email=eq.'+encodeURIComponent(ACCT.email)).then(a=>{ if(a&&a[0]){ const m={...a[0],team:a[0].squad}; TEAMLIST=[m]; if(m.team&&TEAMS.some(x=>x.id===m.team)&&!sessionStorage.getItem('pp_teamset')){ S.team=m.team; try{sessionStorage.setItem('pp_teamset','1');}catch(e){} } if(view==='home') render(); } }).catch(()=>{}); }
+  setInterval(()=>{ if(!document.hidden){ pull(false).catch(()=>{}); PP_loadPrograms(); if(!RO) PP_loadChecks(); } }, RO?20000:45000);
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ pull(false).catch(()=>{}); PP_loadPrograms(); } });
 }
 async function legacyStart(){
@@ -1919,7 +2146,43 @@ async function legacyStart(){
   setInterval(()=>{ if(!document.hidden){ pull(false).catch(()=>{}); PP_loadPrograms(); } }, RO?20000:45000);
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ pull(false).catch(()=>{}); PP_loadPrograms(); } });
 }
-start();
+/* Demo mode: when the page is opened outside the real app (e.g. a Claude artifact preview), skip sign-in and keep everything on this device. */
+const DEMO=location.protocol!=='file:'&&!/(^|\.)github\.io$|^localhost$|^127\./.test(location.hostname);
+function demoStart(){
+  const LK='pp_demo_recruits';
+  TEAM={id:'demo',name:'Genesee CC (demo)',squads:TEAMS.slice(),colors:{},logo:null,code:'DEMO01',tz:'America/New_York',legacy:true,role:'coach'};
+  MYTEAMS=[TEAM]; ACCT={email:'coach@demo',role:'coach'}; RO=false;
+  TEAMLIST=[{email:'coach@demo',role:'coach',name:'Coach Demo',team:TEAMS[0].id},{email:'player1@demo',role:'player',name:'Demo Player',pos:'RHP',team:TEAMS[0].id}];
+  try{ PROGS=JSON.parse(localStorage.getItem('pp_demo_progs')||'[]'); }catch(e){ PROGS=[]; }
+  const saveP=()=>{ try{localStorage.setItem('pp_demo_progs',JSON.stringify(PROGS));}catch(e){} };
+  const saveR=()=>{ try{localStorage.setItem(LK,JSON.stringify(RECR));}catch(e){} };
+  window.PP_loadTeam=async()=>{ if(view==='team'||view==='prog'||view==='home') render(); };
+  window.PP_loadPrograms=async()=>{};
+  window.PP_saveProgram=async g=>{ PROGS=[{...g,updated_at:new Date().toISOString()},...PROGS.filter(x=>x.id!==g.id)]; saveP(); toast('Program saved'); render(); };
+  window.PP_delProgram=async id=>{ PROGS=PROGS.filter(x=>x.id!==id); saveP(); if(view==='prog') view='team'; render(); };
+  window.PP_saveMember=async()=>{ toast('Saved (demo)'); };
+  window.PP_addMember=async(em,r,x)=>{ TEAMLIST.push({email:em,role:r,name:x&&x.name}); render(); };
+  window.PP_rmMember=async em=>{ TEAMLIST=TEAMLIST.filter(m=>m.email!==em); render(); };
+  window.PP_loadRecruits=async()=>{ try{ RECR=JSON.parse(localStorage.getItem(LK)||'null'); }catch(e){ RECR=null; } if(!RECR) RECR=(window.PP_DEMO_RECRUITS||[]).map(r=>({...r})); if(view==='recruit') render(); };
+  window.PP_saveRecruit=async r=>{ const i=RECR.findIndex(x=>x.id===r.id); if(i>-1) RECR[i]=r; else RECR.push(r); saveR(); };
+  window.PP_delRecruit=async id=>{ RECR=RECR.filter(x=>x.id!==id); saveR(); };
+  window.PP_upload=async f=>{ if(f.size>4e6) throw new Error('In the demo, pictures must be under 4 MB'); const u=await new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=rej; r.readAsDataURL(f); }); return {n:f.name,u,k:/^image\//.test(f.type)?'image':'file'}; };
+  window.PP_notify=async()=>{ throw new Error('demo'); };
+  window.PP_aiChat=async()=>{ throw new Error('ai-demo'); };
+  window.PP_signOut=()=>toast('This is the demo — there’s nothing to sign out of.');
+  window.PP_newCode=async()=>{ TEAM.code='DEMO'+Math.floor(10+Math.random()*89); return TEAM.code; };
+  window.PP_saveTeam=async patch=>{ Object.assign(TEAM,patch); if(patch.squads){ TEAMS.splice(0,TEAMS.length,...patch.squads); } render(); };
+  window.PP_leaveTeam=async()=>toast('Not available in the demo');
+  window.PP_onboard=()=>toast('Creating and joining teams works in the real app');
+  window.PP_isDemo=true;
+  try{ CD=JSON.parse(localStorage.getItem('pp_demo_cd')||'null'); }catch(e){} if(!CD) CD={att:{},avail:{},throws:{},rest:null};
+  const saveCD=()=>{ try{localStorage.setItem('pp_demo_cd',JSON.stringify(CD));}catch(e){} };
+  window.PP_loadCD=async()=>{}; window.PP_cdSave=async()=>saveCD(); window.PP_cdDel=async()=>saveCD();
+  try{ PCHK=JSON.parse(localStorage.getItem('pp_demo_chk')||'[]'); }catch(e){ PCHK=[]; }
+  window.PP_loadChecks=async()=>{}; window.PP_check=async(pid,item,on)=>{ PCHK=on?PCHK.concat([{program_id:pid,email:ACCT.email,item,done_at:new Date().toISOString()}]):PCHK.filter(c=>!(c.program_id===pid&&c.email===ACCT.email&&c.item===item)); try{localStorage.setItem('pp_demo_chk',JSON.stringify(PCHK));}catch(e){} };
+  render();
+}
+if(DEMO) demoStart(); else start();
 })();
 </script>
 </body>
